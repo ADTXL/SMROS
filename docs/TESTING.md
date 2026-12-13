@@ -470,7 +470,7 @@ both of these, and the POSIX progress line in the serial log has
 `pass=1600 fail=0 unresolved=0` and `timeout=0`:
 
 ```text
-Hermes test-all summary posixtest=1600/1600 fail=0 sectest=105/0/0/0 overall=PASS
+Hermes test-all summary posixtest=1600/1600 fail=0 sectest=106/0/0/0 overall=PASS
 Hermes test-all result: PASS
 ```
 
@@ -478,10 +478,11 @@ Hermes test-all result: PASS
 `sectest undef`, and one case id. The required guest line is:
 
 ```text
-SECTEST SUMMARY pass=105 fail=0 xfail=0 xpass=0
+SECTEST SUMMARY pass=106 fail=0 xfail=0 xpass=0
 ```
 
 At the `smros:/>` prompt the same probe is `sectest all`.
+`cap audit` is in the Hermes campaign catalog; `cap-arena-audit` is the deterministic audit.
 
 `make posix-run` is the separate host-controlled QEMU campaign for the staged
 Open POSIX suite. It is not a Hermes stage. `docs/POSIX_CONFORMANCE.md` has

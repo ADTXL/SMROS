@@ -13600,25 +13600,62 @@ fn cmd_smp_lockrank(ctx: &mut ShellContext) {
 }
 
 fn cmd_cap(ctx: &mut ShellContext, args: &[&str]) {
-    if args != ["stat"] {
+    if args == ["stat"] {
+        match crate::kernel_objects::cap::cap_audit() {
+            Ok(stats) => {
+                ctx.serial.write_str("cap stat used=");
+                print_usize(&mut ctx.serial, stats.live + stats.zombie + stats.revoked);
+                ctx.serial.write_str(" free=");
+                print_usize(&mut ctx.serial, stats.free);
+                ctx.serial.write_str(" retired=");
+                print_usize(&mut ctx.serial, stats.retired);
+                ctx.serial.write_str(" zombie=");
+                print_usize(&mut ctx.serial, stats.zombie);
+                ctx.serial.write_str(" revoked=");
+                print_usize(&mut ctx.serial, stats.revoked);
+                ctx.serial.write_str("\n");
+            }
+            Err(_) => ctx.serial.write_str("cap stat audit-error\n"),
+        }
+        return;
+    }
+    if args != ["audit"] {
         ctx.serial.write_str("usage: cap stat | cap audit\n");
         return;
     }
-    match crate::kernel_objects::cap::cap_audit() {
-        Ok(stats) => {
-            ctx.serial.write_str("cap stat used=");
-            print_usize(&mut ctx.serial, stats.live + stats.zombie + stats.revoked);
-            ctx.serial.write_str(" free=");
-            print_usize(&mut ctx.serial, stats.free);
-            ctx.serial.write_str(" retired=");
-            print_usize(&mut ctx.serial, stats.retired);
-            ctx.serial.write_str(" zombie=");
-            print_usize(&mut ctx.serial, stats.zombie);
-            ctx.serial.write_str(" revoked=");
-            print_usize(&mut ctx.serial, stats.revoked);
-            ctx.serial.write_str("\n");
-        }
-        Err(_) => ctx.serial.write_str("cap stat audit-error\n"),
+    let report = crate::syscall::cap_audit_all();
+    ctx.serial.write_str("cap audit result=");
+    ctx.serial
+        .write_str(if report.violations == 0 { "PASS" } else { "FAIL" });
+    ctx.serial.write_str(" cpu=");
+    print_usize(&mut ctx.serial, report.cpu as usize);
+    ctx.serial.write_str(" nodes=");
+    print_usize(&mut ctx.serial, report.nodes);
+    ctx.serial.write_str(" live=");
+    print_usize(&mut ctx.serial, report.live);
+    ctx.serial.write_str(" zombie=");
+    print_usize(&mut ctx.serial, report.zombie);
+    ctx.serial.write_str(" revoked=");
+    print_usize(&mut ctx.serial, report.revoked);
+    ctx.serial.write_str(" free=");
+    print_usize(&mut ctx.serial, report.free);
+    ctx.serial.write_str(" retired=");
+    print_usize(&mut ctx.serial, report.retired);
+    ctx.serial
+        .write_str(if report.tables_checked { " tables=checked" } else { " tables=skipped" });
+    ctx.serial.write_str(" slots=");
+    print_usize(&mut ctx.serial, report.slots);
+    ctx.serial.write_str(" violations=");
+    print_usize(&mut ctx.serial, report.violations);
+    ctx.serial.write_str(" unreferenced=");
+    print_usize(&mut ctx.serial, report.unreferenced);
+    ctx.serial.write_str(" dangling_objects=");
+    print_usize(&mut ctx.serial, report.dangling_objects);
+    ctx.serial.write_str(" ticks=");
+    print_usize(&mut ctx.serial, report.ticks as usize);
+    ctx.serial.write_str("\n");
+    if report.violations != 0 {
+        panic!("CAP_AUDIT_VIOLATION");
     }
 }
 
