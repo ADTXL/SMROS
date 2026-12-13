@@ -13616,12 +13616,6 @@ fn cmd_cap(ctx: &mut ShellContext, args: &[&str]) {
             print_usize(&mut ctx.serial, stats.zombie);
             ctx.serial.write_str(" revoked=");
             print_usize(&mut ctx.serial, stats.revoked);
-            ctx.serial.write_str(" shadow_mismatch=");
-            print_usize(
-                &mut ctx.serial,
-                crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.load(core::sync::atomic::Ordering::Relaxed)
-                    as usize,
-            );
             ctx.serial.write_str("\n");
         }
         Err(_) => ctx.serial.write_str("cap stat audit-error\n"),

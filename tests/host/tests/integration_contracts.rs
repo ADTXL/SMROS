@@ -7752,7 +7752,7 @@ fn hermes_test_all_runs_posix_and_sectest_before_random_iterations() {
     assert!(sectest.contains("id: \"handle-gen-wrap\""));
     assert!(sectest.contains("id: \"channel-transfer-dup\""));
     assert!(sectest.contains("id: \"channel-write-precheck\""));
-    assert!(sectest.contains("id: \"cap-shadow-consistency\""));
+    assert!(sectest.contains("id: \"cap-slot-consistency\""));
     assert!(sectest.contains("id: \"cap-fork-owner\""));
     let syscall = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -7778,6 +7778,15 @@ fn hermes_test_all_runs_posix_and_sectest_before_random_iterations() {
         let body = braced_body(&syscall[syscall.find(name).expect(name)..]);
         assert!(body.contains("close_slot("), "{name} must close through close_slot");
     }
+    let object = syscall
+        .find("struct ProcessHandleObject {")
+        .expect("process handle object");
+    let object = &syscall[object..];
+    let object = &object[..object.find('}').expect("process handle object end")];
+    assert!(object.contains("cap:"));
+    assert!(object.contains("owns_object:"));
+    assert!(!object.contains("koid:"));
+    assert!(!object.contains("rights:"));
     for needle in ["handles.close(", ".close(handle"] {
         let mut search = syscall;
         while let Some(offset) = search.find(needle) {

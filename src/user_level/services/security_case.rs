@@ -1410,8 +1410,8 @@ enum Judge {
     /// 200ms. One late sample at or under 300ms may be retried once. A second
     /// late, a sample over 300ms, or an early wake fails without a retry.
     NotifyGateSleep,
-    /// Mint, derive, replace, transfer, and close keep the arena shadow aligned.
-    CapShadowConsistency,
+    /// Mint, derive, replace, transfer, and close keep slot lookup aligned with the arena.
+    CapSlotConsistency,
     /// A fork-style copy gives the child its own caps, owned by the child pid.
     CapForkOwner,
 }
@@ -2015,7 +2015,7 @@ fn cases() -> [Case; LISTED_CASE_COUNT] {
             judge: Judge::ChannelWritePrecheck,
         },
         Case {
-            id: "cap-shadow-consistency",
+            id: "cap-slot-consistency",
             op: 0,
             target: 0,
             value: 0,
@@ -2023,7 +2023,7 @@ fn cases() -> [Case; LISTED_CASE_COUNT] {
             a0: 0,
             a1: 0,
             a2: 0,
-            judge: Judge::CapShadowConsistency,
+            judge: Judge::CapSlotConsistency,
         },
         Case {
             id: "cap-fork-owner",
@@ -2065,7 +2065,7 @@ fn execute(case: Case) -> FinishedCase {
         Judge::HandleGenWrap => judge_handle_gen_wrap(),
         Judge::ChannelTransferDup => judge_channel_transfer_dup(),
         Judge::ChannelWritePrecheck => judge_channel_write_precheck(),
-        Judge::CapShadowConsistency => judge_cap_shadow_consistency(),
+        Judge::CapSlotConsistency => judge_cap_slot_consistency(),
         Judge::CapForkOwner => judge_cap_fork_owner(),
         Judge::Trap
         | Judge::Syscall(_)
@@ -2225,7 +2225,7 @@ fn judge(case: Case) -> FinishedCase {
         | Judge::HandleGenWrap
         | Judge::ChannelTransferDup
         | Judge::ChannelWritePrecheck
-        | Judge::CapShadowConsistency
+        | Judge::CapSlotConsistency
         | Judge::CapForkOwner => finished(Verdict::Fail, "wrong-path"),
     }
 }
@@ -2414,10 +2414,10 @@ fn judge_cap_fork_owner() -> FinishedCase {
     }
 }
 
-fn judge_cap_shadow_consistency() -> FinishedCase {
-    match crate::syscall::security_probe_cap_shadow() {
-        Some(true) => finished(Verdict::Pass, "shadow-consistent"),
-        Some(false) => finished(Verdict::Fail, "shadow-mismatch"),
+fn judge_cap_slot_consistency() -> FinishedCase {
+    match crate::syscall::security_probe_cap_slot() {
+        Some(true) => finished(Verdict::Pass, "slot-consistent"),
+        Some(false) => finished(Verdict::Fail, "slot-mismatch"),
         None => finished(Verdict::Fail, "probe-error"),
     }
 }

@@ -287,6 +287,18 @@ impl CapArena {
         Some(smros_cap_id_encode_body!(node.parent, parent.gen))
     }
 
+    /// Object id for a live, revoked, or zombie node. A stale or missing id is `u32::MAX`.
+    pub fn object_of(&self, id: CapId) -> u32 {
+        let Some((index, gen)) = smros_cap_id_decode_body!(id, self.nodes.len()) else {
+            return u32::MAX;
+        };
+        let node = self.nodes[index];
+        if node.gen != gen || node.state == CapState::Free {
+            return u32::MAX;
+        }
+        node.object
+    }
+
     pub fn audit(&self) -> Result<CapAuditStats, CapError> {
         let free = self.free_chain()?;
         let mut states: Vec<u8> = Vec::new();
