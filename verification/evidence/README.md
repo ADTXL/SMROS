@@ -60,3 +60,11 @@ namespace. The note's `git_describe` is this commit. The ELF-only follow-up
 `ring-index-mutants/` is eight hand-recorded body edits of
 `fifo_ring_index` and `socket_ring_index`. Each Verus run died on the
 postcondition. The mutation gate does not regenerate these diffs.
+
+## Handle-namespace record (M3-6)
+
+The directory name is the full 40-character SHA of the commit `make verus`
+measured: the documentation and IT commit. Copying the three logs
+(`make-verus-summary.txt`, `verus-functions.txt`, `verus-mutation-summary.txt`)
+from `verification/logs/` is a later commit, so that commit's own SHA is not
+the directory name. Nothing in the build writes this directory.

@@ -267,10 +267,10 @@ work, and the 16 patches under `third_party/posixtest/patches/` stay as they are
   - 待证明
 - `src/syscall/handle_namespace_logic_shared.rs`
   - 已证明
-    全部 `smros_hns_*_body` 宏（`free_slots`、`find_free`、`lookup`、`close`、`insert`、`transfer_check`、`transfer_commit`、`transfer_to`、`transfer_within` 的 check/commit）与原有 6 个 `smros_handle_*_body` 宏已证明。信任仅限 vstd 的 `Vec` 规范。G1 由 `lemma_hns_close_kills_old_handles`（单步）证明，迹版本由 `lemma_hns_g1_trace` 证明。新增 9 个 hns 宏变异：`hns-lookup-no-gen`、`hns-lookup-no-retired`、`hns-close-no-bump`、`hns-close-wraps`、`hns-insert-retired`、`hns-insert-push-first`、`hns-transfer-no-distinct`、`hns-transfer-commit-before-check`、`hns-within-close-before-insert`。S5 失败原子是 `verified_hns_close` / `verified_hns_insert` / `verified_hns_transfer_to` / `verified_hns_transfer_within`；I4 表隔离与无放大是 `verified_hns_transfer_commit`、`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification`。
+    全部 `smros_hns_*_body` 宏已证明：`smros_hns_free_slots_body`、`smros_hns_find_free_body`、`smros_hns_lookup_body`、`smros_hns_close_body`、`smros_hns_insert_body`、`smros_hns_transfer_check_body`、`smros_hns_transfer_within_check_body`、`smros_hns_transfer_commit_body`、`smros_hns_transfer_within_commit_body`。原有 6 个 `smros_handle_*_body!` 已证明：`smros_handle_generation_matches_body`、`smros_handle_encode_body`、`smros_handle_decode_body`、`smros_handle_authorize_body`、`smros_handle_next_generation_body`、`smros_handle_fd_slot_available_body`。信任仅限 vstd 的 `Vec` 规范。G1 单步由 `lemma_hns_close_kills_old_handles` 证明，迹版本由 `lemma_hns_g1_trace` 证明。S5/I4（表隔离）/无放大对应 `verified_hns_transfer_to`、`verified_hns_transfer_within`、`verified_hns_transfer_commit`、`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification`。9 个生产宏变异：`hns-lookup-no-gen`、`hns-lookup-no-retired`、`hns-close-no-bump`、`hns-close-wraps`、`hns-insert-retired`、`hns-insert-push-first`、`hns-transfer-no-distinct`、`hns-transfer-commit-before-check`、`hns-within-close-before-insert`。
 - `src/syscall/handle_namespace.rs`
   - 待证明
-    方法包装（一行宏调用，IT 合同测试保证）与按对象扫描的辅助方法，M5 删除或改写。
+    方法包装（一行宏调用，由 IT 合同测试保证）+ 按对象 id 扫描的辅助方法（M5 统一入口后删除或改写）。
 - `src/syscall/linux_fork_logic_shared.rs`
   - 待证明
     Included as ordinary Rust for the fork ledger. It is not a Verus proof.
