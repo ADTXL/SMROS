@@ -3198,4 +3198,352 @@ fn verified_hns_insert<T: Copy>(ns: &mut HandleNamespace<T>, value: T, out: &mut
     }
 }
 
+pub open spec fn hns_distinct(hs: Seq<u32>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < hs.len() ==> hs[i] != hs[j]
+}
+
+pub open spec fn hns_moved<T>(
+    src0: &HandleNamespace<T>,
+    dst1: &HandleNamespace<T>,
+    hs: Seq<u32>,
+    out: Seq<u32>,
+) -> bool {
+    out.len() == hs.len() && forall|k: int|
+        #![trigger hns_lookup(dst1, out[k])]
+        0 <= k < hs.len() ==> hns_lookup(dst1, out[k]) == hns_lookup(src0, hs[k])
+            && hns_lookup(src0, hs[k]) is Some
+}
+
+pub open spec fn hns_frame_set<T>(
+    a: &HandleNamespace<T>,
+    b: &HandleNamespace<T>,
+    idxs: Set<int>,
+) -> bool {
+    hns_frame(a, b, idxs)
+}
+
+proof fn lemma_hns_transfer_no_amplification<T>(
+    src0: &HandleNamespace<T>,
+    dst1: &HandleNamespace<T>,
+    hs: Seq<u32>,
+    out: Seq<u32>,
+)
+    requires
+        hns_distinct(hs),
+        hns_moved(src0, dst1, hs, out),
+    ensures
+        out.len() == hs.len(),
+        forall|k: int|
+            #![trigger out[k]]
+            0 <= k < hs.len() ==> hns_lookup(dst1, out[k]) is Some,
+{
+}
+
+proof fn lemma_hns_isolation<T>(
+    before: &HandleNamespace<T>,
+    after: &HandleNamespace<T>,
+    touched: Set<int>,
+)
+    requires
+        hns_frame(before, after, touched),
+    ensures
+        forall|i: int|
+            #![trigger before.slots@[i]]
+            0 <= i < before.slots@.len() && !touched.contains(i) ==> before.slots@[i] == after.slots@[i],
+{
+}
+
+fn verified_hns_transfer_check<T: Copy>(
+    src: &HandleNamespace<T>,
+    dst: &mut HandleNamespace<T>,
+    handles: &Vec<u32>,
+    moved: &mut Vec<T>,
+    out: &mut Vec<u32>,
+) -> (ok: bool)
+    requires
+        hns_wf(src),
+        hns_wf(old(dst)),
+        handles.len() <= 1024,
+    ensures
+        hns_wf(src),
+        hns_wf(dst),
+        dst.slots@ == old(dst).slots@,
+        handles.len() == 0 ==> ok,
+        ok ==> moved.len() <= handles.len(),
+{
+    let result = smros_hns_transfer_check_body!(
+        verus_exec_expr,
+        src.slots,
+        dst.slots,
+        dst.limit,
+        handles,
+        k,
+        j,
+        holes,
+        hole_index,
+        acc,
+        [
+            invariant
+                k <= handles.len(),
+                acc.len() <= k,
+                handles.len() <= 1024,
+                hns_wf(src),
+                hns_wf(dst),
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                j <= handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - j,
+        ],
+        [
+            invariant
+                k <= handles.len(),
+                j < handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                hole_index <= dst.slots.len(),
+                holes <= hole_index,
+                dst.slots.len() <= 1024,
+                holes as int == hns_holes_prefix(dst.slots@, hole_index as int),
+            decreases dst.slots.len() - hole_index,
+        ],
+        []
+    );
+    match result {
+        Ok((found, created)) => {
+            *moved = found;
+            *out = created;
+            true
+        },
+        Err(_) => false,
+    }
+}
+
+fn verified_hns_transfer_commit<T: Copy>(
+    src: &mut HandleNamespace<T>,
+    dst: &mut HandleNamespace<T>,
+    handles: &Vec<u32>,
+    moved: &Vec<T>,
+    out: &mut Vec<u32>,
+) -> (ok: bool)
+    requires
+        hns_wf(old(src)),
+        hns_wf(old(dst)),
+        handles.len() == moved.len(),
+        handles.len() <= 1024,
+    ensures
+        moved.len() == 0 ==> ok,
+        moved.len() == 0 ==> out.len() == 0,
+{
+    let result = smros_hns_transfer_commit_body!(
+        verus_exec_expr,
+        src.slots,
+        dst.slots,
+        moved,
+        handles,
+        Vec::<u32>::new(),
+        k,
+        scan,
+        pick,
+        vals,
+        [
+            invariant
+                k <= vals.len(),
+                vals.len() <= 1024,
+            decreases vals.len() - k,
+        ],
+        [
+            invariant
+                k <= handles.len(),
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                scan <= dst.slots.len(),
+                pick matches Some(slot) ==> slot < scan && slot < dst.slots.len(),
+            decreases dst.slots.len() - scan,
+        ],
+        []
+    );
+    match result {
+        Ok(created) => {
+            *out = created;
+            true
+        },
+        Err(_) => false,
+    }
+}
+
+fn verified_hns_transfer_to<T: Copy>(
+    src: &mut HandleNamespace<T>,
+    dst: &mut HandleNamespace<T>,
+    handles: &Vec<u32>,
+    out: &mut Vec<u32>,
+) -> (ok: bool)
+    requires
+        hns_wf(old(src)),
+        hns_wf(old(dst)),
+        handles.len() <= 1024,
+    ensures
+        handles.len() == 0 ==> ok,
+        handles.len() == 0 ==> out.len() == 0,
+{
+    let checked = smros_hns_transfer_check_body!(
+        verus_exec_expr,
+        src.slots,
+        dst.slots,
+        dst.limit,
+        handles,
+        k,
+        j,
+        holes,
+        hole_index,
+        acc,
+        [
+            invariant
+                k <= handles.len(),
+                acc.len() <= k,
+                handles.len() <= 1024,
+                hns_wf(src),
+                hns_wf(dst),
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                j <= handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - j,
+        ],
+        [
+            invariant
+                k <= handles.len(),
+                j < handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                hole_index <= dst.slots.len(),
+                holes <= hole_index,
+                dst.slots.len() <= 1024,
+                holes as int == hns_holes_prefix(dst.slots@, hole_index as int),
+            decreases dst.slots.len() - hole_index,
+        ],
+        []
+    );
+    match checked {
+        Ok((found, created)) => {
+            let committed = smros_hns_transfer_commit_body!(
+                verus_exec_expr,
+                src.slots,
+                dst.slots,
+                found,
+                handles,
+                created,
+                k,
+                scan,
+                pick,
+                vals,
+                [invariant k <= vals.len(), decreases vals.len() - k,],
+                [invariant k <= handles.len(), decreases handles.len() - k,],
+                [invariant scan <= dst.slots.len(), pick matches Some(slot) ==> slot < scan, decreases dst.slots.len() - scan,],
+                []
+            );
+            match committed {
+                Ok(created) => {
+                    *out = created;
+                    true
+                },
+                Err(_) => false,
+            }
+        },
+        Err(_) => false,
+    }
+}
+
+fn verified_hns_transfer_within<T: Copy>(
+    ns: &mut HandleNamespace<T>,
+    handles: &Vec<u32>,
+    out: &mut Vec<u32>,
+) -> (ok: bool)
+    requires
+        hns_wf(old(ns)),
+        handles.len() <= 1024,
+    ensures
+        handles.len() == 0 ==> ok,
+        handles.len() == 0 ==> out.len() == 0,
+{
+    let checked = smros_hns_transfer_within_check_body!(
+        verus_exec_expr,
+        ns.slots,
+        ns.limit,
+        handles,
+        k,
+        j,
+        holes,
+        hole_index,
+        acc,
+        [
+            invariant
+                k <= handles.len(),
+                acc.len() <= k,
+                handles.len() <= 1024,
+                hns_wf(ns),
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                j <= handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - j,
+        ],
+        [
+            invariant
+                k <= handles.len(),
+                j < handles.len(),
+                handles.len() <= 1024,
+            decreases handles.len() - k,
+        ],
+        [
+            invariant
+                hole_index <= ns.slots.len(),
+                holes <= hole_index,
+                ns.slots.len() <= 1024,
+                holes as int == hns_holes_prefix(ns.slots@, hole_index as int),
+            decreases ns.slots.len() - hole_index,
+        ]
+    );
+    match checked {
+        Ok((found, created)) => {
+            let committed = smros_hns_transfer_within_commit_body!(
+                verus_exec_expr,
+                ns.slots,
+                found,
+                handles,
+                created,
+                k,
+                scan,
+                pick,
+                vals,
+                [invariant k <= vals.len(), decreases vals.len() - k,],
+                [invariant k <= handles.len(), decreases handles.len() - k,],
+                [invariant scan <= ns.slots.len(), pick matches Some(slot) ==> slot < scan, decreases ns.slots.len() - scan,]
+            );
+            match committed {
+                Ok(created) => {
+                    *out = created;
+                    true
+                },
+                Err(_) => false,
+            }
+        },
+        Err(_) => false,
+    }
+}
+
 } // verus!

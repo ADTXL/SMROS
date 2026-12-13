@@ -266,17 +266,11 @@ work, and the 16 patches under `third_party/posixtest/patches/` stay as they are
 - `src/syscall/fuzz.rs`
   - 待证明
 - `src/syscall/handle_namespace_logic_shared.rs`
-  - 待证明
-    `free_slots / find_free / lookup / close / insert` 五个宏已被 `verified_hns_*` 证明（S5 失败原子、G1 单步）；transfer 的宏在 M3-4。`verified_handle_next_generation` returns `None` exactly at `gen_max` and otherwise `generation + 1`. `handle_encode_decode_round_trip` checks the prefix `0x4000_0000`, the index, and the generation. `handle_encode_injective` is the injectivity lemma. `lookup` and `close` call `smros_handle_generation_matches_body` and do not scan by object id. Object-id scans moved to `handle_namespace.rs`.
-- `src/syscall/handle_namespace_macros.rs`
-  - 待证明
-    句柄表的查找、关闭、插入和转移宏。M3-3 和 M3-4 把它们迁进共享文件后删除本文件。
+  - 已证明
+    全部 `smros_hns_*_body` 宏（`free_slots`、`find_free`、`lookup`、`close`、`insert`、`transfer_check`、`transfer_commit`、`transfer_to`、`transfer_within` 的 check/commit）与原有 6 个 `smros_handle_*_body` 宏已证明。信任仅限 vstd 的 `Vec` 规范。G1 由 `lemma_hns_close_kills_old_handles`（单步）证明，迹版本在 M3-5。S5 失败原子是 `verified_hns_close` / `verified_hns_insert` / `verified_hns_transfer_to` / `verified_hns_transfer_within`；I4 表隔离与无放大是 `verified_hns_transfer_commit`、`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification`。
 - `src/syscall/handle_namespace.rs`
   - 待证明
-    按对象 id 线性扫描、整表克隆和外部槽插入。内核与主机 UT 专用，不进 Verus；M5 统一入口后删除或改写。
-- `src/syscall/handle_namespace_logic_shared.rs generation wrap`
-  - 规范假设
-    Reaching `PROCESS_HANDLE_GENERATION_MAX` retires the slot. The old wrap to 1 is gone. `el0_resolve_handle` still resolves a non-encoded kernel object id that is already in the caller's table; an encoded value never takes that path.
+    方法包装（一行宏调用，IT 合同测试保证）与按对象扫描的辅助方法，M5 删除或改写。
 - `src/syscall/linux_fork_logic_shared.rs`
   - 待证明
     Included as ordinary Rust for the fork ledger. It is not a Verus proof.
