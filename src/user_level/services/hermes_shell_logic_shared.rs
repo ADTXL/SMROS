@@ -78,6 +78,7 @@ pub const SHELL_COMMAND_NAMES: &[&str] = &[
     "sched",
     "ipi",
     "smp",
+    "cap",
     "sigstress",
     "vm",
     "loglevel",
@@ -198,9 +199,9 @@ pub enum HermesExtraStage {
 
 pub const HERMES_EXTRA_STAGE_COUNT: usize = 17;
 pub const HERMES_GUEST_CASE_COUNT: usize = 16;
-/// `sectest all`: 97 listed probes plus heap-fork, elf-memsz, vmo-physical-guard,
+/// `sectest all`: 98 listed probes plus heap-fork, elf-memsz, vmo-physical-guard,
 /// process-memory-guard, resource-create-guard, and bti-pin-guard.
-pub const HERMES_SECTEST_ALL_CASES: usize = 103;
+pub const HERMES_SECTEST_ALL_CASES: usize = 104;
 pub const HERMES_GUEST_CASES: [&str; HERMES_GUEST_CASE_COUNT] = [
     "/shared/f1_seccomp.elf",
     "/shared/f2_landlock.elf",
@@ -471,6 +472,7 @@ pub fn classify(command: &str, args: &[&str]) -> HermesShellPolicy {
         "sched" => sched_policy(args),
         "ipi" => ipi_policy(args),
         "smp" => smp_policy(args),
+        "cap" => cap_policy(args),
         "sigstress" => sigstress_policy(args),
         "loglevel" => loglevel_policy(args),
         "echo" => HermesShellPolicy::Allowed,
@@ -550,6 +552,14 @@ fn sigstress_policy(args: &[&str]) -> HermesShellPolicy {
             HermesShellPolicy::Allowed
         }
         _ => HermesShellPolicy::Forbidden,
+    }
+}
+
+fn cap_policy(args: &[&str]) -> HermesShellPolicy {
+    if matches!(args, ["stat"]) {
+        HermesShellPolicy::Allowed
+    } else {
+        HermesShellPolicy::Forbidden
     }
 }
 

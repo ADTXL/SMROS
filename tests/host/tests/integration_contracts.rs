@@ -7729,12 +7729,12 @@ fn hermes_test_all_runs_posix_and_sectest_before_random_iterations() {
     assert!(shell.contains("test_all_overall_pass"));
     assert!(shell.contains("Hermes resume kept opening phases"));
     assert!(policy.contains("HERMES_POSIXTEST_ALL_EXPECTED: usize = 1600"));
-    assert!(policy.contains("HERMES_SECTEST_ALL_CASES: usize = 103"));
+    assert!(policy.contains("HERMES_SECTEST_ALL_CASES: usize = 104"));
     let sectest = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../src/user_level/services/security_case.rs"
     ));
-    assert!(sectest.contains("pub const LISTED_CASE_COUNT: usize = 97"));
+    assert!(sectest.contains("pub const LISTED_CASE_COUNT: usize = 98"));
     assert!(sectest.contains("\"resource-create-el0\""));
     assert!(sectest.contains("\"bti-pin-el0\""));
     assert!(sectest.contains("\"resource-create-guard\""));
@@ -7746,12 +7746,50 @@ fn hermes_test_all_runs_posix_and_sectest_before_random_iterations() {
         sectest.contains("a0: 0x0C40_0000"),
         "oversize VMO probe must exceed ZX_VMO_MAX_SIZE (192 MiB)"
     );
-    assert!(testing.contains("sectest=103/0/0/0"));
-    assert!(testing.contains("SECTEST SUMMARY pass=103 fail=0 xfail=0 xpass=0"));
+    assert!(testing.contains("sectest=104/0/0/0"));
+    assert!(testing.contains("SECTEST SUMMARY pass=104 fail=0 xfail=0 xpass=0"));
     assert!(sectest.contains("id: \"vmo-koid-collision\""));
     assert!(sectest.contains("id: \"handle-gen-wrap\""));
     assert!(sectest.contains("id: \"channel-transfer-dup\""));
     assert!(sectest.contains("id: \"channel-write-precheck\""));
+    assert!(sectest.contains("id: \"cap-shadow-consistency\""));
+    let syscall = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../src/syscall/syscall.rs"
+    ));
+    for name in [
+        "fn insert_owned_process_handle(",
+        "fn insert_process_alias(",
+        "fn adopt_process_object(",
+        "fn publish_encoded_object(",
+    ] {
+        let body = braced_body(&syscall[syscall.find(name).expect(name)..]);
+        assert!(
+            body.contains("cap_mint_root") || body.contains("cap_derive"),
+            "{name} must mint or derive"
+        );
+    }
+    for name in [
+        "fn forget_process_handle(",
+        "fn forget_user_handle(",
+        "fn drop_object_aliases(",
+    ] {
+        let body = braced_body(&syscall[syscall.find(name).expect(name)..]);
+        assert!(body.contains("close_slot("), "{name} must close through close_slot");
+    }
+    for needle in ["handles.close(", ".close(handle"] {
+        let mut search = syscall;
+        while let Some(offset) = search.find(needle) {
+            let before = &syscall[..syscall.len() - search.len() + offset];
+            let function = before.rfind("\nfn ").expect("enclosing fn");
+            let signature = &before[function..];
+            assert!(
+                signature.contains("fn close_slot("),
+                "{needle} escaped close_slot"
+            );
+            search = &search[offset + needle.len()..];
+        }
+    }
     assert!(sectest.contains("\"vmo-physical-guard\""));
     assert!(sectest.contains("fn run_vmo_physical_case("));
     let physical_guard = braced_body(

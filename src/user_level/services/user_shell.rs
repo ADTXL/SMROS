@@ -313,6 +313,11 @@ const SHELL_COMMANDS: &[ShellCommand] = &[
         handler: cmd_smp,
     },
     ShellCommand {
+        name: "cap",
+        description: "Capability arena: cap stat | cap audit",
+        handler: cmd_cap,
+    },
+    ShellCommand {
         name: "sigstress",
         description: "Cross-core wait/wake stress; sigstress all [iters]",
         handler: cmd_sigstress,
@@ -13592,6 +13597,35 @@ fn cmd_smp_lockrank(ctx: &mut ShellContext) {
         let _ = crate::syscall::sys_handle_close(handle);
     }
     smp7_line(ctx, "lockrank", true);
+}
+
+fn cmd_cap(ctx: &mut ShellContext, args: &[&str]) {
+    if args != ["stat"] {
+        ctx.serial.write_str("usage: cap stat | cap audit\n");
+        return;
+    }
+    match crate::kernel_objects::cap::cap_audit() {
+        Ok(stats) => {
+            ctx.serial.write_str("cap stat used=");
+            print_usize(&mut ctx.serial, stats.live + stats.zombie + stats.revoked);
+            ctx.serial.write_str(" free=");
+            print_usize(&mut ctx.serial, stats.free);
+            ctx.serial.write_str(" retired=");
+            print_usize(&mut ctx.serial, stats.retired);
+            ctx.serial.write_str(" zombie=");
+            print_usize(&mut ctx.serial, stats.zombie);
+            ctx.serial.write_str(" revoked=");
+            print_usize(&mut ctx.serial, stats.revoked);
+            ctx.serial.write_str(" shadow_mismatch=");
+            print_usize(
+                &mut ctx.serial,
+                crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.load(core::sync::atomic::Ordering::Relaxed)
+                    as usize,
+            );
+            ctx.serial.write_str("\n");
+        }
+        Err(_) => ctx.serial.write_str("cap stat audit-error\n"),
+    }
 }
 
 fn cmd_smp(ctx: &mut ShellContext, args: &[&str]) {

@@ -5,8 +5,9 @@
 //! Rank is OUTERMOST (`LOCK_RANK_KOBJ` = 1, N-6 hotfix F1): table methods may
 //! take task_rt / process_rt (`el0_resolve_handle`) under it; nothing takes
 //! kobj while holding those or sched. Never hold a guard across wake, block or
-//! schedule (F2; checked by `lock_order::assert_not_held`). Cap stays
-//! exclusive and does not nest with this lock.
+//! schedule (F2; checked by `lock_order::assert_not_held`). The CAP lock is
+//! the innermost leaf rank (M4-2): it may be taken while holding this lock,
+//! never the reverse.
 
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
