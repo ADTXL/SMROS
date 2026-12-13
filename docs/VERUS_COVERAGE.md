@@ -267,7 +267,7 @@ work, and the 16 patches under `third_party/posixtest/patches/` stay as they are
   - 待证明
 - `src/syscall/handle_namespace_logic_shared.rs`
   - 已证明
-    全部 `smros_hns_*_body` 宏（`free_slots`、`find_free`、`lookup`、`close`、`insert`、`transfer_check`、`transfer_commit`、`transfer_to`、`transfer_within` 的 check/commit）与原有 6 个 `smros_handle_*_body` 宏已证明。信任仅限 vstd 的 `Vec` 规范。G1 由 `lemma_hns_close_kills_old_handles`（单步）证明，迹版本在 M3-5。S5 失败原子是 `verified_hns_close` / `verified_hns_insert` / `verified_hns_transfer_to` / `verified_hns_transfer_within`；I4 表隔离与无放大是 `verified_hns_transfer_commit`、`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification`。
+    全部 `smros_hns_*_body` 宏（`free_slots`、`find_free`、`lookup`、`close`、`insert`、`transfer_check`、`transfer_commit`、`transfer_to`、`transfer_within` 的 check/commit）与原有 6 个 `smros_handle_*_body` 宏已证明。信任仅限 vstd 的 `Vec` 规范。G1 由 `lemma_hns_close_kills_old_handles`（单步）证明，迹版本由 `lemma_hns_g1_trace` 证明。新增 9 个 hns 宏变异：`hns-lookup-no-gen`、`hns-lookup-no-retired`、`hns-close-no-bump`、`hns-close-wraps`、`hns-insert-retired`、`hns-insert-push-first`、`hns-transfer-no-distinct`、`hns-transfer-commit-before-check`、`hns-within-close-before-insert`。S5 失败原子是 `verified_hns_close` / `verified_hns_insert` / `verified_hns_transfer_to` / `verified_hns_transfer_within`；I4 表隔离与无放大是 `verified_hns_transfer_commit`、`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification`。
 - `src/syscall/handle_namespace.rs`
   - 待证明
     方法包装（一行宏调用，IT 合同测试保证）与按对象扫描的辅助方法，M5 删除或改写。

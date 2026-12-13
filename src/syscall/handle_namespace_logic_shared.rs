@@ -266,11 +266,11 @@ macro_rules! smros_hns_insert_body {
 macro_rules! smros_hns_transfer_check_body {
     ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*]) => {
         smros_hns_transfer_check_body!(
-            $wrap, $src_slots, $dst_slots, $dst_limit, $handles, $k, $j, holes, hole_index, acc,
+            $wrap, $src_slots, $dst_slots, $dst_limit, $handles, $k, $j, holes, hole_index, acc, failed,
             [$($inv_resolve)*], [$($inv_distinct)*], [], [], []
         )
     };
-    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*], [$($tail:tt)*]) => {
+    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, $failed:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*], [$($tail:tt)*]) => {
         $wrap!({
             let count = $handles.len();
             let mut $acc = Vec::new();
@@ -281,7 +281,7 @@ macro_rules! smros_hns_transfer_check_body {
             } else if $acc.try_reserve(count).is_err() || out.try_reserve(count).is_err() {
                 result = Err(HandleNamespaceError::Full);
             } else {
-                let mut failed = false;
+                let mut $failed = false;
                 let mut $k: usize = 0;
                 while $k < $handles.len()
                     $($inv_resolve)*
@@ -290,13 +290,13 @@ macro_rules! smros_hns_transfer_check_body {
                         $handles[$k], 0x4000_0000u32, 0xC000_0000u32, 0x3ffu32, 10, 1024usize
                     );
                     if decoded.is_none() {
-                        failed = true;
+                        $failed = true;
                     } else {
                         let pair = decoded.unwrap();
                         let index = pair.0;
                         let generation = pair.1;
                         if index >= $src_slots.len() {
-                            failed = true;
+                            $failed = true;
                         } else {
                             let retired = $src_slots[index].retired;
                             let slot_generation = $src_slots[index].generation;
@@ -304,7 +304,7 @@ macro_rules! smros_hns_transfer_check_body {
                             let matches =
                                 smros_handle_generation_matches_body!(slot_generation, generation);
                             if retired || !matches || !occupied {
-                                failed = true;
+                                $failed = true;
                             } else {
                                 $acc.push($src_slots[index].value.unwrap());
                             }
@@ -321,7 +321,7 @@ macro_rules! smros_hns_transfer_check_body {
                         $($inv_inner)*
                     {
                         if $handles[$j] == $handles[$k] {
-                            failed = true;
+                            $failed = true;
                         }
                         $k = $k + 1;
                     }
@@ -342,7 +342,7 @@ macro_rules! smros_hns_transfer_check_body {
                 let free = $holes + unallocated;
                 let need_new = if $holes >= count { 0 } else { count - $holes };
                 $($tail)*
-                if failed {
+                if $failed {
                     result = Err(HandleNamespaceError::Missing);
                 } else if free < count {
                     result = Err(HandleNamespaceError::Full);
@@ -363,9 +363,9 @@ macro_rules! smros_hns_transfer_within_check_body {
             $wrap, $slots, $slots, $limit, $handles, $k, $j, [$($inv_resolve)*], [$($inv_distinct)*]
         )
     };
-    ($wrap:ident, $slots:expr, $limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*]) => {
+    ($wrap:ident, $slots:expr, $limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, $failed:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*]) => {
         smros_hns_transfer_check_body!(
-            $wrap, $slots, $slots, $limit, $handles, $k, $j, $holes, $hi, $acc,
+            $wrap, $slots, $slots, $limit, $handles, $k, $j, $holes, $hi, $acc, $failed,
             [$($inv_resolve)*], [$($inv_distinct)*], [$($inv_inner)*], [$($inv_holes)*], []
         )
     };

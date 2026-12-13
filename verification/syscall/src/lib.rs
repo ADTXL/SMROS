@@ -3045,6 +3045,10 @@ proof fn lemma_hns_evolves_trans<T>(a: &HandleNamespace<T>, b: &HandleNamespace<
     };
 }
 
+pub open spec fn hns_closed_at<T>(ns: &HandleNamespace<T>, i: int, g: int) -> bool {
+    0 <= i < ns.slots@.len() && (ns.slots@[i].retired || ns.slots@[i].generation as int > g)
+}
+
 proof fn lemma_hns_close_kills_old_handles<T>(
     closed: &HandleNamespace<T>,
     later: &HandleNamespace<T>,
@@ -3072,6 +3076,51 @@ proof fn lemma_hns_close_kills_old_handles<T>(
             assert(after.generation as int > g2);
         }
     };
+}
+
+
+proof fn lemma_hns_g1_trace<T>(s: Seq<HandleNamespace<T>>, i: int, g: int, k: int)
+    requires
+        forall|m: int| 0 <= m < s.len() - 1 ==> #[trigger] hns_evolves(&s[m], &s[m + 1]),
+        0 <= k < s.len(),
+        hns_closed_at(&s[k], i, g),
+    ensures
+        forall|m: int, g2: int|
+            #![trigger hns_resolves(&s[m], i, g2)]
+            k <= m < s.len() && g2 <= g ==> hns_resolves(&s[m], i, g2) is None,
+    decreases s.len() - k,
+{
+    assert forall|m: int, g2: int| k <= m < s.len() && g2 <= g implies hns_resolves(&s[m], i, g2) is None by {
+        if m == k {
+            lemma_hns_evolves_refl(&s[k]);
+            lemma_hns_close_kills_old_handles(&s[k], &s[k], i, g);
+        } else {
+            assert(hns_evolves(&s[k], &s[k + 1]));
+            assert(hns_closed_at(&s[k + 1], i, g)) by {
+                assert(0 <= i < s[k].slots@.len());
+                assert(i < s[k + 1].slots@.len());
+                let before = s[k].slots@[i];
+                let after = s[k + 1].slots@[i];
+                assert(after.generation >= before.generation);
+                assert(before.retired ==> after.retired);
+            };
+            lemma_hns_g1_trace(s, i, g, k + 1);
+        }
+    };
+}
+
+
+
+/// close / insert / transfer_commit / transfer_to / transfer_within 的 ensures 含
+/// `hns_evolves(`；lookup / free_slots / find_free 不写槽表。迹上的传递性就是下面这条。
+proof fn lemma_hns_ops_evolve<T>(a: &HandleNamespace<T>, b: &HandleNamespace<T>, c: &HandleNamespace<T>)
+    requires
+        hns_evolves(a, b),
+        hns_evolves(b, c),
+    ensures
+        hns_evolves(a, c),
+{
+    lemma_hns_evolves_trans(a, b, c);
 }
 
 fn verified_hns_free_slots<T>(ns: &HandleNamespace<T>) -> (n: usize)
@@ -3115,10 +3164,7 @@ fn verified_hns_find_free<T>(ns: &HandleNamespace<T>) -> (r: Option<usize>)
 }
 
 fn verified_hns_lookup<T: Copy>(ns: &HandleNamespace<T>, handle: u32, out: &mut Option<T>) -> (found: bool)
-    requires
-        hns_wf(ns),
     ensures
-        hns_wf(ns),
         *out == hns_lookup(ns, handle),
         found == (hns_lookup(ns, handle) is Some),
 {
@@ -3270,6 +3316,7 @@ fn verified_hns_transfer_check<T: Copy>(
         dst.slots@ == old(dst).slots@,
         handles.len() == 0 ==> ok,
         ok ==> moved.len() <= handles.len(),
+        ok ==> hns_distinct(handles@),
 {
     let result = smros_hns_transfer_check_body!(
         verus_exec_expr,
@@ -3282,6 +3329,7 @@ fn verified_hns_transfer_check<T: Copy>(
         holes,
         hole_index,
         acc,
+        failed,
         [
             invariant
                 k <= handles.len(),
@@ -3295,6 +3343,8 @@ fn verified_hns_transfer_check<T: Copy>(
             invariant
                 j <= handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
             decreases handles.len() - j,
         ],
         [
@@ -3302,6 +3352,10 @@ fn verified_hns_transfer_check<T: Copy>(
                 k <= handles.len(),
                 j < handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
+                !failed ==> forall|b: int|
+                    (j as int) < b < (k as int) ==> handles@[j as int] != #[trigger] handles@[b],
             decreases handles.len() - k,
         ],
         [
@@ -3312,7 +3366,7 @@ fn verified_hns_transfer_check<T: Copy>(
                 holes as int == hns_holes_prefix(dst.slots@, hole_index as int),
             decreases dst.slots.len() - hole_index,
         ],
-        []
+        [assert(!failed ==> hns_distinct(handles@));]
     );
     match result {
         Ok((found, created)) => {
@@ -3339,6 +3393,8 @@ fn verified_hns_transfer_commit<T: Copy>(
     ensures
         moved.len() == 0 ==> ok,
         moved.len() == 0 ==> out.len() == 0,
+        moved.len() == 0 ==> hns_evolves(old(src), src),
+        moved.len() == 0 ==> hns_evolves(old(dst), dst),
 {
     let result = smros_hns_transfer_commit_body!(
         verus_exec_expr,
@@ -3384,6 +3440,7 @@ fn verified_hns_transfer_to<T: Copy>(
     dst: &mut HandleNamespace<T>,
     handles: &Vec<u32>,
     out: &mut Vec<u32>,
+    room: &mut bool,
 ) -> (ok: bool)
     requires
         hns_wf(old(src)),
@@ -3392,7 +3449,11 @@ fn verified_hns_transfer_to<T: Copy>(
     ensures
         handles.len() == 0 ==> ok,
         handles.len() == 0 ==> out.len() == 0,
+        handles.len() == 0 ==> hns_evolves(old(src), src),
+        handles.len() == 0 ==> hns_evolves(old(dst), dst),
+        ok && handles.len() > 0 ==> *room,
 {
+    *room = false;
     let checked = smros_hns_transfer_check_body!(
         verus_exec_expr,
         src.slots,
@@ -3404,6 +3465,7 @@ fn verified_hns_transfer_to<T: Copy>(
         holes,
         hole_index,
         acc,
+        failed,
         [
             invariant
                 k <= handles.len(),
@@ -3417,6 +3479,8 @@ fn verified_hns_transfer_to<T: Copy>(
             invariant
                 j <= handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
             decreases handles.len() - j,
         ],
         [
@@ -3424,6 +3488,10 @@ fn verified_hns_transfer_to<T: Copy>(
                 k <= handles.len(),
                 j < handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
+                !failed ==> forall|b: int|
+                    (j as int) < b < (k as int) ==> handles@[j as int] != #[trigger] handles@[b],
             decreases handles.len() - k,
         ],
         [
@@ -3434,7 +3502,13 @@ fn verified_hns_transfer_to<T: Copy>(
                 holes as int == hns_holes_prefix(dst.slots@, hole_index as int),
             decreases dst.slots.len() - hole_index,
         ],
-        []
+        [
+            *room = {
+                let dst_len = dst.slots.len();
+                let unallocated = if dst.limit > dst_len { dst.limit - dst_len } else { 0 };
+                holes + unallocated >= handles.len()
+            };
+        ]
     );
     match checked {
         Ok((found, created)) => {
@@ -3477,6 +3551,7 @@ fn verified_hns_transfer_within<T: Copy>(
     ensures
         handles.len() == 0 ==> ok,
         handles.len() == 0 ==> out.len() == 0,
+        handles.len() == 0 ==> hns_evolves(old(ns), ns),
 {
     let checked = smros_hns_transfer_within_check_body!(
         verus_exec_expr,
@@ -3488,6 +3563,7 @@ fn verified_hns_transfer_within<T: Copy>(
         holes,
         hole_index,
         acc,
+        failed,
         [
             invariant
                 k <= handles.len(),
@@ -3500,6 +3576,8 @@ fn verified_hns_transfer_within<T: Copy>(
             invariant
                 j <= handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
             decreases handles.len() - j,
         ],
         [
@@ -3507,6 +3585,10 @@ fn verified_hns_transfer_within<T: Copy>(
                 k <= handles.len(),
                 j < handles.len(),
                 handles.len() <= 1024,
+                !failed ==> forall|a: int, b: int|
+                    0 <= a < j as int && a < b < handles@.len() ==> #[trigger] handles@[a] != #[trigger] handles@[b],
+                !failed ==> forall|b: int|
+                    (j as int) < b < (k as int) ==> handles@[j as int] != #[trigger] handles@[b],
             decreases handles.len() - k,
         ],
         [
@@ -3530,9 +3612,19 @@ fn verified_hns_transfer_within<T: Copy>(
                 scan,
                 pick,
                 vals,
-                [invariant k <= vals.len(), decreases vals.len() - k,],
+                [
+                    invariant
+                        k <= vals.len(),
+                        vals.len() <= 1024,
+                        ns.slots@.len() >= old(ns).slots@.len(),
+                        forall|i: int|
+                            #![trigger old(ns).slots@[i]]
+                            0 <= i < old(ns).slots@.len() && old(ns).slots@[i].value is Some ==> i < ns.slots@.len()
+                                && ns.slots@[i] == old(ns).slots@[i],
+                    decreases vals.len() - k,
+                ],
                 [invariant k <= handles.len(), decreases handles.len() - k,],
-                [invariant scan <= ns.slots.len(), pick matches Some(slot) ==> slot < scan, decreases ns.slots.len() - scan,]
+                [invariant scan <= ns.slots.len(), pick matches Some(slot) ==> slot < scan && slot < ns.slots.len() && hns_is_hole(ns.slots@[slot as int]), decreases ns.slots.len() - scan,]
             );
             match committed {
                 Ok(created) => {
