@@ -277,6 +277,24 @@ campaign FxFS image and asks the launcher to expect a guest reboot. The serial
 log is copied into a gzip slice every 64 MiB. Neither suite was executed as
 part of writing this section.
 
+Before `hermes-sop.sh` starts QEMU (`boot-smp8-50.sh` for SOP, or
+`run-hermes-campaign.sh` for either suite), it checks that
+`host_shared/posixtest/manifest.tsv` has a `meta smros_commit` row equal to
+`git rev-parse HEAD`, that `kernel8.img` exists, and that the kernel embeds
+that same 40-character commit. When the plain manifest row is absent from
+the kernel image, the check falls back to “kernel mtime is not older than
+the manifest” plus `git rev-parse --short HEAD` inside the image. Success
+prints `hermes-sop preflight OK stage=<7> head=<7> kernel_check=...` and
+continues. Failure prints `hermes-sop preflight FAIL: ...` and
+`hermes-sop preflight fix: make posix-build && make build` on stderr, exits
+**3**, and does not start QEMU. Exit code 2 stays a usage error.
+`sh scripts/hermes-sop.sh --preflight-only` runs only this check.
+A non-empty `SMROS_POSIX_STAGE` is noted and is not otherwise handled.
+`scripts/summarize-hermes-campaign.py` still rejects a disallowed POSIX
+event with the bare token `posix-event-commit`. On that rejection it also
+prints one stderr line,
+`posix-event-commit detail: event=<7> head=<7> blocked-paths=<up to five non-allowlisted paths, then +N> fix="make posix-build && make build"`.
+
 ## System Smoke Test
 
 Run:
