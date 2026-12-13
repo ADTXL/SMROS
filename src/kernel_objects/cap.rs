@@ -91,27 +91,28 @@ pub fn cap_close_many(ids: &[CapId]) {
     }
 }
 
+pub fn cap_parent_of(id: CapId) -> Option<CapId> {
+    CAP_ARENA.lock().parent_of(id)
+}
+
 pub fn cap_derive_many(
     parents: &[CapId],
     owner: u32,
     out: &mut Vec<CapId>,
 ) -> Result<(), CapError> {
-    let mut guard = CAP_ARENA.lock();
-    let mut made = 0usize;
+    out.try_reserve_exact(parents.len())
+        .map_err(|_| CapError::NoMemory)?;
+    let start = out.len();
     for parent in parents {
-        let rights = guard.get(*parent).map(|view| view.rights).unwrap_or(0);
-        match guard.derive(*parent, rights, owner) {
-            Ok(id) => {
-                out.push(id);
-                made += 1;
-            }
+        let step = {
+            let mut guard = CAP_ARENA.lock();
+            derive_many_in(&mut guard, &[*parent], owner, None)
+        };
+        match step {
+            Ok(ids) => out.extend(ids),
             Err(error) => {
-                let start = out.len() - made;
-                while out.len() > start {
-                    if let Some(id) = out.pop() {
-                        let _ = guard.close(id);
-                    }
-                }
+                let made: Vec<CapId> = out.drain(start..).collect();
+                cap_close_many(&made);
                 return Err(error);
             }
         }

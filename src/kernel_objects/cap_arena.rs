@@ -71,6 +71,45 @@ pub struct CapArena {
     limit: usize,
 }
 
+/// Derive one child per parent, copying the parent's rights.
+/// `fail_after == Some(k)` fails after the k-th successful derive (0-based)
+/// and closes every child this call created.
+pub fn derive_many_in(
+    arena: &mut CapArena,
+    parents: &[CapId],
+    owner: u32,
+    fail_after: Option<usize>,
+) -> Result<Vec<CapId>, CapError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(parents.len())
+        .map_err(|_| CapError::NoMemory)?;
+    for (index, parent) in parents.iter().enumerate() {
+        let rights = arena
+            .get(*parent)
+            .map(|view| view.rights)
+            .ok_or(CapError::BadHandle)?;
+        let id = match arena.derive(*parent, rights, owner) {
+            Ok(id) => id,
+            Err(error) => {
+                rollback_derived(arena, &mut out);
+                return Err(error);
+            }
+        };
+        out.push(id);
+        if fail_after == Some(index) {
+            rollback_derived(arena, &mut out);
+            return Err(CapError::BadState);
+        }
+    }
+    Ok(out)
+}
+
+fn rollback_derived(arena: &mut CapArena, out: &mut Vec<CapId>) {
+    while let Some(id) = out.pop() {
+        let _ = arena.close(id);
+    }
+}
+
 impl CapNode {
     fn blank(gen: u32) -> Self {
         Self {
@@ -232,6 +271,20 @@ impl CapArena {
             rights: node.rights,
             owner: node.owner,
         })
+    }
+
+    pub fn parent_of(&self, id: CapId) -> Option<CapId> {
+        let (index, gen) = smros_cap_id_decode_body!(id, self.nodes.len())?;
+        let node = self.nodes[index];
+        if node.gen != gen || node.state != CapState::Live || node.parent == CAP_LINK_NONE {
+            return None;
+        }
+        let parent_index = node.parent as usize;
+        if parent_index >= self.nodes.len() {
+            return None;
+        }
+        let parent = self.nodes[parent_index];
+        Some(smros_cap_id_encode_body!(node.parent, parent.gen))
     }
 
     pub fn audit(&self) -> Result<CapAuditStats, CapError> {
