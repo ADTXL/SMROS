@@ -64,7 +64,9 @@ postcondition. The mutation gate does not regenerate these diffs.
 ## Handle-namespace record (M3-6)
 
 The directory name is the full 40-character SHA of the commit `make verus`
-measured: the documentation and IT commit. Copying the three logs
-(`make-verus-summary.txt`, `verus-functions.txt`, `verus-mutation-summary.txt`)
-from `verification/logs/` is a later commit, so that commit's own SHA is not
-the directory name. Nothing in the build writes this directory.
+measured, and the copied logs must say `git_head` equal to that SHA with
+`git_dirty=false`. The first copy, under
+`89951699d1a2d36164c2477d2e5331a1d093d871`, was taken from a dirty tree whose
+log header said `git_head=98a4a22…`; that directory is not evidence and is
+not kept. Nothing in the build writes this directory. The copy itself is a
+later commit, so that later commit's SHA is not the directory name.
