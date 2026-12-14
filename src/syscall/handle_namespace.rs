@@ -1,7 +1,5 @@
 // Kernel and host unit tests only. Object-id scans live here until one
 // entry point replaces them. This file is not included by Verus.
-include!("handle_namespace_macros.rs");
-
 macro_rules! smros_plain_expr {
     ($e:expr) => {
         $e

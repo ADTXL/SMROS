@@ -50,6 +50,17 @@ fn handle_namespace_wrappers_are_single_macro_calls() {
 }
 
 #[test]
+fn handle_namespace_shared_file_is_inside_verus() {
+    let source = repo_file("verification/syscall/src/lib.rs");
+    let verus_at = source.find("verus!").expect("verus!");
+    let needle = "include!(\"../../../src/syscall/handle_namespace_logic_shared.rs\");";
+    assert!(
+        source[verus_at..].contains(needle),
+        "shared include must appear after verus!"
+    );
+}
+
+#[test]
 fn handle_namespace_shared_file_has_no_methods() {
     let source = repo_file("src/syscall/handle_namespace_logic_shared.rs");
     assert!(!source.contains("impl<"));
