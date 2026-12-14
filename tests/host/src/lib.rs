@@ -13238,7 +13238,7 @@ fn hermes_opening_suites_gate_test_all_and_round_trip() {
     };
 
     assert_eq!(HERMES_POSIXTEST_ALL_EXPECTED, 1600);
-    assert_eq!(HERMES_SECTEST_ALL_CASES, 104);
+    assert_eq!(HERMES_SECTEST_ALL_CASES, 105);
     assert_eq!(
         parse_campaign_options(&["seed=1", "iterations=100"]),
         Some(hermes_shell_logic::HermesCampaignOptions {
@@ -17196,5 +17196,39 @@ mod cap_arena {
     #[test]
     fn prop_accounting_matches() {
         run_seeds(false);
+    }
+
+    #[test]
+    fn fork_handle_cap_derive_failure_restores_the_arena() {
+        let mut arena = CapArena::new(64);
+        let root = arena.mint_root(1, 10, 1, 0b111, 7).unwrap();
+        let narrowed = arena.derive(root, 0b001, 7).unwrap();
+        let other = arena.mint_root(2, 11, 2, 0b111, 7).unwrap();
+        let parents = [root, narrowed, other];
+        let before = arena.used;
+        let mut occurrence = 0usize;
+        loop {
+            match derive_many_in(&mut arena, &parents, CAP_OWNER_KERNEL, Some(occurrence)) {
+                Err(_) => {
+                    assert_eq!(arena.used, before, "used after fail_at={occurrence}");
+                    assert!(arena.get(root).is_some());
+                    assert!(arena.get(narrowed).is_some());
+                    assert!(arena.get(other).is_some());
+                }
+                Ok(ids) => {
+                    assert!(occurrence >= parents.len());
+                    for id in ids {
+                        arena.close(id).unwrap();
+                    }
+                    assert_eq!(arena.used, before);
+                    assert!(arena.get(root).is_some());
+                    assert!(arena.get(narrowed).is_some());
+                    assert!(arena.get(other).is_some());
+                    break;
+                }
+            }
+            occurrence += 1;
+            assert!(occurrence < 8, "fail injector never stopped firing");
+        }
     }
 }

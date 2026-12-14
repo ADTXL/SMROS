@@ -152,22 +152,75 @@ fn release_table_caps(handles: &HandleNamespace<ProcessHandleObject>) {
 }
 
 fn note_cap_shadow(pid: usize, object: &ProcessHandleObject) {
-    if object.cap == crate::kernel_objects::cap::CAP_NONE {
-        return;
-    }
-    let mismatched = match crate::kernel_objects::cap::cap_get(object.cap) {
-        None => true,
-        Some(view) => {
-            view.koid != object.koid
-                || view.object != object.object
-                || view.otype != object.obj_type as u8
-                || view.rights != object.rights
-                || view.owner != pid as u32
+    let mismatched = if object.cap == crate::kernel_objects::cap::CAP_NONE {
+        true
+    } else {
+        match crate::kernel_objects::cap::cap_get(object.cap) {
+            None => true,
+            Some(view) => {
+                view.koid != object.koid
+                    || view.object != object.object
+                    || view.otype != object.obj_type as u8
+                    || view.rights != object.rights
+                    || view.owner != pid as u32
+            }
         }
     };
     if mismatched {
-        crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        crate::kernel_objects::cap::CAP_SHADOW_MISMATCH
+            .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     }
+}
+
+fn clone_handles_for_child(
+    parent: &HandleNamespace<ProcessHandleObject>,
+) -> Result<HandleNamespace<ProcessHandleObject>, ()> {
+    use crate::kernel_objects::cap::{
+        cap_close_many, cap_derive_many, CAP_NONE, CAP_OWNER_KERNEL,
+    };
+    let mut handles = parent.try_clone().map_err(|_| ())?;
+    let mut parent_caps = Vec::new();
+    let mut saw_none = false;
+    parent.for_each_value(|_, _, value| {
+        if value.cap == CAP_NONE {
+            saw_none = true;
+        } else {
+            parent_caps.push(value.cap);
+        }
+    });
+    if saw_none {
+        return Err(());
+    }
+    let mut derived = Vec::new();
+    if derived.try_reserve_exact(parent_caps.len()).is_err() {
+        return Err(());
+    }
+    for parent_cap in &parent_caps {
+        let mut one = Vec::new();
+        if cap_derive_many(&[*parent_cap], CAP_OWNER_KERNEL, &mut one).is_err() || one.len() != 1 {
+            cap_close_many(&derived);
+            cap_close_many(&one);
+            return Err(());
+        }
+        derived.push(one[0]);
+        if linux_process::fork_failpoint(linux_process_memory::LinuxForkFailurePoint::HandleCapDerive)
+        {
+            cap_close_many(&derived);
+            return Err(());
+        }
+    }
+    let mut index = 0usize;
+    handles.for_each_value_mut(|value| {
+        if index < derived.len() {
+            value.cap = derived[index];
+            index += 1;
+        }
+    });
+    if index != derived.len() {
+        cap_close_many(&derived);
+        return Err(());
+    }
+    Ok(handles)
 }
 
 // Simple logging macros (placeholder for real logging)
@@ -3937,7 +3990,7 @@ impl MemorySyscallState {
     ) -> Option<(Vec<LinuxDescriptorEntry>, Vec<u32>, LinuxProcessForkState)> {
         let mut parent_descriptors = Vec::new();
         let mut parent_objects = Vec::new();
-        let process_state = match self.clone_linux_process_state(parent_pid, namespace_flags) {
+        let mut process_state = match self.clone_linux_process_state(parent_pid, namespace_flags) {
             Ok(state) => state,
             Err(_) => return None,
         };
@@ -4026,6 +4079,25 @@ impl MemorySyscallState {
                 }
             }
             objects.push(description_id);
+        }
+        let child_handles = if self.process_resources(parent_pid).is_some() {
+            let result = {
+                let parent = self.process_resources(parent_pid).unwrap();
+                clone_handles_for_child(&parent.handles)
+            };
+            Some(result)
+        } else {
+            None
+        };
+        if let Some(result) = child_handles {
+            match result {
+                Ok(handles) => process_state.handles = handles,
+                Err(()) => {
+                    release_table_caps(&process_state.handles);
+                    self.release_reserved_fork_resources(&descriptors, &objects);
+                    return None;
+                }
+            }
         }
         Some((descriptors, objects, process_state))
     }
@@ -4179,7 +4251,25 @@ impl MemorySyscallState {
             mlock_future: false,
         });
         crate::kobj_debug!("posix-fork", "resource state install pushed pid={}", pid);
+        self.publish_fork_cap_owners(pid);
         true
+    }
+
+    fn publish_fork_cap_owners(&self, pid: usize) {
+        let Some(resources) = self.process_resources(pid) else {
+            return;
+        };
+        let mut caps = Vec::new();
+        resources.handles.for_each_value(|_, _, value| {
+            if value.cap != crate::kernel_objects::cap::CAP_NONE {
+                caps.push(value.cap);
+            }
+        });
+        for cap in caps {
+            if crate::kernel_objects::cap::cap_set_owner(cap, pid as u32).is_err() {
+                crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     fn release_process_resources(&mut self, pid: usize) -> Option<Vec<u32>> {
@@ -5277,6 +5367,115 @@ pub(crate) fn security_probe_cap_shadow() -> Option<bool> {
     Some(mismatch && after.live + after.zombie + after.revoked == before_used)
 }
 
+pub(crate) fn security_probe_cap_fork_owner() -> Option<bool> {
+    use crate::kernel_objects::cap::{cap_audit, cap_get, cap_parent_of, cap_set_owner};
+    const PID_A: usize = 0x00c0_f201;
+    const PID_B: usize = 0x00c0_f212;
+    let state = memory_state();
+    if state.process_resources(PID_A).is_some() || state.process_resources(PID_B).is_some() {
+        return None;
+    }
+    let _ = state.process_resources_mut(PID_A);
+    let _ = state.process_resources_mut(PID_B);
+    let before = cap_audit().ok()?;
+    let before_used = before.live + before.zombie + before.revoked;
+    let rights = default_rights_for_object(ObjectType::Vmo);
+    let outcome = (|| -> Option<bool> {
+        let h1 = state
+            .insert_owned_process_handle(PID_A, ObjectType::Vmo, rights | Rights::Transfer as u32)
+            .ok()?;
+        let created = state.lookup_process_handle(PID_A, h1)?;
+        let h2 = state
+            .insert_process_alias(
+                PID_A,
+                created.koid,
+                created.object,
+                ObjectType::Vmo,
+                Rights::Read as u32 | Rights::Transfer as u32,
+                false,
+                created.cap,
+            )
+            .ok()?;
+        let h3 = state
+            .insert_owned_process_handle(PID_A, ObjectType::Channel, Rights::Transfer as u32)
+            .ok()?;
+        let child = {
+            let parent = &state.process_resources(PID_A)?.handles;
+            clone_handles_for_child(parent).ok()?
+        };
+        let mut parent_caps = Vec::new();
+        state
+            .process_resources(PID_A)?
+            .handles
+            .for_each_value(|_, _, value| parent_caps.push(value.cap));
+        let mut child_caps = Vec::new();
+        child.for_each_value(|_, _, value| child_caps.push(value.cap));
+        for cap in &child_caps {
+            let _ = cap_set_owner(*cap, PID_B as u32);
+        }
+        state.process_resources_mut(PID_B).handles = child;
+        if parent_caps.len() != 3 || child_caps.len() != 3 {
+            return Some(false);
+        }
+        let mut ok = true;
+        for (parent_cap, child_cap) in parent_caps.iter().zip(child_caps.iter()) {
+            if cap_parent_of(*child_cap) != Some(*parent_cap) {
+                ok = false;
+            }
+            match cap_get(*child_cap) {
+                Some(view) if view.owner == PID_B as u32 => {}
+                _ => ok = false,
+            }
+        }
+        ok &= state.lookup_process_handle(PID_A, h1).is_some()
+            && state.lookup_process_handle(PID_A, h2).is_some()
+            && state.lookup_process_handle(PID_A, h3).is_some();
+        let b_handles = {
+            let mut encoded = Vec::new();
+            state.process_resources(PID_B)?.handles.for_each_value(
+                |index, generation, _| {
+                    if let Some(handle) = encode_process_handle(index, generation) {
+                        encoded.push(handle);
+                    }
+                },
+            );
+            encoded
+        };
+        if b_handles.len() != 3 {
+            return Some(false);
+        }
+        for handle in b_handles {
+            if !state.forget_process_handle(PID_B, handle) {
+                return None;
+            }
+        }
+        ok &= state.lookup_process_handle(PID_A, h1).is_some()
+            && state.lookup_process_handle(PID_A, h2).is_some()
+            && state.lookup_process_handle(PID_A, h3).is_some();
+        for handle in [h1, h2, h3] {
+            if !state.forget_process_handle(PID_A, handle) {
+                return None;
+            }
+        }
+        Some(ok)
+    })();
+    for resources in &state.linux_process_resources {
+        if resources.pid == PID_A || resources.pid == PID_B {
+            release_table_caps(&resources.handles);
+        }
+    }
+    state
+        .linux_process_resources
+        .retain(|resources| resources.pid != PID_A && resources.pid != PID_B);
+    let after = cap_audit().ok()?;
+    let used_ok = after.live + after.zombie + after.revoked == before_used;
+    match outcome {
+        Some(true) => Some(used_ok),
+        Some(false) => Some(false),
+        None => None,
+    }
+}
+
 pub(crate) fn security_close_process_handle(pid: usize, handle: u32) -> Result<(), ()> {
     let state = memory_state();
     let object = state.lookup_process_handle(pid, handle).ok_or(())?;
@@ -5297,6 +5496,10 @@ fn linux_resource_pid() -> Result<usize, SysError> {
         return Err(SysError::ESRCH);
     }
     Ok(linux_process::LINUX_KERNEL_PRIVATE_PID)
+}
+
+pub(crate) fn release_table_caps_of_fork_state(state: &LinuxProcessForkState) {
+    release_table_caps(&state.handles);
 }
 
 pub(crate) fn reserve_linux_resource_clone(
