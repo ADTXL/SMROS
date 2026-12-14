@@ -266,11 +266,11 @@ macro_rules! smros_hns_insert_body {
 macro_rules! smros_hns_transfer_check_body {
     ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*]) => {
         smros_hns_transfer_check_body!(
-            $wrap, $src_slots, $dst_slots, $dst_limit, $handles, $k, $j, holes, hole_index, acc,
-            [$($inv_resolve)*], [$($inv_distinct)*], [], [], []
+            $wrap, $src_slots, $dst_slots, $dst_limit, $handles, $k, $j, holes, hole_index, acc, failed,
+            [$($inv_resolve)*], [$($inv_distinct)*], [], [], [], []
         )
     };
-    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*], [$($tail:tt)*]) => {
+    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $dst_limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, $failed:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*], [$($tail:tt)*], [$($after:tt)*]) => {
         $wrap!({
             let count = $handles.len();
             let mut $acc = Vec::new();
@@ -281,7 +281,7 @@ macro_rules! smros_hns_transfer_check_body {
             } else if $acc.try_reserve(count).is_err() || out.try_reserve(count).is_err() {
                 result = Err(HandleNamespaceError::Full);
             } else {
-                let mut failed = false;
+                let mut $failed = false;
                 let mut $k: usize = 0;
                 while $k < $handles.len()
                     $($inv_resolve)*
@@ -290,13 +290,13 @@ macro_rules! smros_hns_transfer_check_body {
                         $handles[$k], 0x4000_0000u32, 0xC000_0000u32, 0x3ffu32, 10, 1024usize
                     );
                     if decoded.is_none() {
-                        failed = true;
+                        $failed = true;
                     } else {
                         let pair = decoded.unwrap();
                         let index = pair.0;
                         let generation = pair.1;
                         if index >= $src_slots.len() {
-                            failed = true;
+                            $failed = true;
                         } else {
                             let retired = $src_slots[index].retired;
                             let slot_generation = $src_slots[index].generation;
@@ -304,7 +304,7 @@ macro_rules! smros_hns_transfer_check_body {
                             let matches =
                                 smros_handle_generation_matches_body!(slot_generation, generation);
                             if retired || !matches || !occupied {
-                                failed = true;
+                                $failed = true;
                             } else {
                                 $acc.push($src_slots[index].value.unwrap());
                             }
@@ -321,7 +321,7 @@ macro_rules! smros_hns_transfer_check_body {
                         $($inv_inner)*
                     {
                         if $handles[$j] == $handles[$k] {
-                            failed = true;
+                            $failed = true;
                         }
                         $k = $k + 1;
                     }
@@ -342,7 +342,7 @@ macro_rules! smros_hns_transfer_check_body {
                 let free = $holes + unallocated;
                 let need_new = if $holes >= count { 0 } else { count - $holes };
                 $($tail)*
-                if failed {
+                if $failed {
                     result = Err(HandleNamespaceError::Missing);
                 } else if free < count {
                     result = Err(HandleNamespaceError::Full);
@@ -351,6 +351,7 @@ macro_rules! smros_hns_transfer_check_body {
                 } else {
                     result = Ok(($acc, out));
                 }
+                $($after)*
             }
             result
         })
@@ -363,10 +364,10 @@ macro_rules! smros_hns_transfer_within_check_body {
             $wrap, $slots, $slots, $limit, $handles, $k, $j, [$($inv_resolve)*], [$($inv_distinct)*]
         )
     };
-    ($wrap:ident, $slots:expr, $limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*]) => {
+    ($wrap:ident, $slots:expr, $limit:expr, $handles:expr, $k:ident, $j:ident, $holes:ident, $hi:ident, $acc:ident, $failed:ident, [$($inv_resolve:tt)*], [$($inv_distinct:tt)*], [$($inv_inner:tt)*], [$($inv_holes:tt)*]) => {
         smros_hns_transfer_check_body!(
-            $wrap, $slots, $slots, $limit, $handles, $k, $j, $holes, $hi, $acc,
-            [$($inv_resolve)*], [$($inv_distinct)*], [$($inv_inner)*], [$($inv_holes)*], []
+            $wrap, $slots, $slots, $limit, $handles, $k, $j, $holes, $hi, $acc, $failed,
+            [$($inv_resolve)*], [$($inv_distinct)*], [$($inv_inner)*], [$($inv_holes)*], [], []
         )
     };
 }
@@ -374,19 +375,19 @@ macro_rules! smros_hns_transfer_within_check_body {
 macro_rules! smros_hns_transfer_commit_body {
     ($wrap:ident, $src_slots:expr, $dst_slots:expr, $moved:expr, $handles:expr, $out:expr, $k:ident, [$($inv_insert:tt)*], [$($inv_close:tt)*]) => {
         smros_hns_transfer_commit_body!(
-            $wrap, $src_slots, $dst_slots, $moved, $handles, $out, $k, scan, found, vals,
-            [$($inv_insert)*], [$($inv_close)*], [], []
+            $wrap, $src_slots, $dst_slots, $moved, $handles, $out, $k, scan, pick, vals, out_slot, failed,
+            [$($inv_insert)*], [$($inv_close)*], [], [], [], []
         )
     };
-    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $moved:expr, $handles:expr, $out:expr, $k:ident, $scan:ident, $pick:ident, $vals:ident, [$($inv_insert:tt)*], [$($inv_close:tt)*], [$($inv_scan:tt)*], [$($ok_proof:tt)*]) => {
+    ($wrap:ident, $src_slots:expr, $dst_slots:expr, $moved:expr, $handles:expr, $out:expr, $k:ident, $scan:ident, $pick:ident, $vals:ident, $out_id:ident, $failed:ident, [$($inv_insert:tt)*], [$($inv_close:tt)*], [$($inv_scan:tt)*], [$($before_place:tt)*], [$($ok_proof:tt)*], [$($prove_enc:tt)*]) => {
         $wrap!({
-            let out = $out;
+            let $out_id = $out;
             let $vals = $moved;
             let result = if $vals.len() == 0 {
-                Ok(out)
+                Ok($out_id)
             } else {
-            let mut out = out;
-            let mut failed = false;
+            let mut $out_id = $out_id;
+            let mut $failed = false;
             let mut $k: usize = 0;
             while $k < $vals.len()
                 $($inv_insert)*
@@ -401,6 +402,7 @@ macro_rules! smros_hns_transfer_commit_body {
                     }
                     $scan = $scan + 1;
                 }
+                $($before_place)*
                 let index = if $pick.is_some() {
                     $pick.unwrap()
                 } else {
@@ -415,15 +417,16 @@ macro_rules! smros_hns_transfer_commit_body {
                 let encoded = smros_handle_encode_body!(
                     index, generation, 1024usize, 0x000f_ffffu32, 0x4000_0000u32, 10
                 );
+                $($prove_enc)*
                 if encoded.is_none() {
-                    failed = true;
+                    $failed = true;
                 } else {
                     $dst_slots[index] = HandleSlot {
                         generation,
                         retired: false,
                         value: Some($vals[$k]),
                     };
-                    out.push(encoded.unwrap());
+                    $out_id.push(encoded.unwrap());
                 }
                 $($ok_proof)*
                 $k = $k + 1;
@@ -458,10 +461,10 @@ macro_rules! smros_hns_transfer_commit_body {
                 }
                 $k = $k + 1;
             }
-            if failed {
+            if $failed {
                 Err(HandleNamespaceError::Invalid)
             } else {
-                Ok(out)
+                Ok($out_id)
             }
             };
             result
@@ -475,10 +478,10 @@ macro_rules! smros_hns_transfer_within_commit_body {
             $wrap, $slots, $slots, $moved, $handles, $out, $k, [$($inv_insert)*], [$($inv_close)*]
         )
     };
-    ($wrap:ident, $slots:expr, $moved:expr, $handles:expr, $out:expr, $k:ident, $scan:ident, $pick:ident, $vals:ident, [$($inv_insert:tt)*], [$($inv_close:tt)*], [$($inv_scan:tt)*]) => {
+    ($wrap:ident, $slots:expr, $moved:expr, $handles:expr, $out:expr, $k:ident, $scan:ident, $pick:ident, $vals:ident, $out_id:ident, $failed:ident, [$($inv_insert:tt)*], [$($inv_close:tt)*], [$($inv_scan:tt)*], [$($before_place:tt)*], [$($ok_proof:tt)*], [$($prove_enc:tt)*]) => {
         smros_hns_transfer_commit_body!(
-            $wrap, $slots, $slots, $moved, $handles, $out, $k, $scan, $pick, $vals,
-            [$($inv_insert)*], [$($inv_close)*], [$($inv_scan)*], []
+            $wrap, $slots, $slots, $moved, $handles, $out, $k, $scan, $pick, $vals, $out_id, $failed,
+            [$($inv_insert)*], [$($inv_close)*], [$($inv_scan)*], [$($before_place)*], [$($ok_proof)*], [$($prove_enc)*]
         )
     };
 }
