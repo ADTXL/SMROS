@@ -8209,6 +8209,14 @@ fn fuzzsc_kernel_dispatch_does_not_block_the_shell() {
         sleep.contains("linux_task::kernel_dispatch_active()"),
         "fuzzsc/hermes kernel dispatch must not block the shell on nanosleep"
     );
+    let precision_start = syscall
+        .find("fn linux_high_resolution_relative_sleep_until(")
+        .expect("precision nanosleep");
+    let precision = braced_body(&syscall[precision_start..]);
+    assert!(
+        precision.contains("linux_task::kernel_dispatch_active()"),
+        "precision nanosleep must short-circuit kernel dispatch before EINTR"
+    );
 
     let wait_start = mqueue.find("pub(crate) fn wait(").expect("mqueue wait");
     let wait = braced_body(&mqueue[wait_start..]);
