@@ -104,6 +104,86 @@ pub fn derive_many_in(
     Ok(out)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapAuditViolation {
+    pub pid: u32,
+    pub cap: CapId,
+    pub reason: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapSlotAudit {
+    pub slots: usize,
+    pub violations: usize,
+    pub unreferenced: usize,
+    pub kept: Vec<CapAuditViolation>,
+    pub skipped_dup_check: u8,
+}
+
+/// `reason`: 1 = not live, 2 = owner mismatch, 3 = duplicate cap.
+pub fn audit_cap_slots(arena: &CapArena, rows: &[(u32, CapId)]) -> CapSlotAudit {
+    let mut kept = Vec::new();
+    let mut violations = 0usize;
+    let mut record = |pid: u32, cap: CapId, reason: u8| {
+        violations += 1;
+        if kept.len() < 8 && kept.try_reserve(1).is_ok() {
+            kept.push(CapAuditViolation { pid, cap, reason });
+        }
+    };
+    for (pid, cap) in rows {
+        match arena.get(*cap) {
+            Some(view) if view.owner == *pid => {}
+            Some(_) => record(*pid, *cap, 2),
+            None => record(*pid, *cap, 1),
+        }
+    }
+    let mut skipped_dup_check = 0u8;
+    let mut ids = Vec::new();
+    if ids.try_reserve_exact(rows.len()).is_err() {
+        skipped_dup_check = 1;
+    } else {
+        for (_, cap) in rows {
+            ids.push(*cap);
+        }
+        ids.sort_unstable();
+        let mut index = 1usize;
+        while index < ids.len() {
+            if ids[index] != CAP_NONE && ids[index] == ids[index - 1] {
+                record(0, ids[index], 3);
+            }
+            index += 1;
+        }
+    }
+    let mut unreferenced = 0usize;
+    let mut index = 0usize;
+    while index < arena.nodes.len() {
+        let node = arena.nodes[index];
+        if node.state == CapState::Live && node.owner != CAP_OWNER_KERNEL {
+            let id = smros_cap_id_encode_body!(index as u32, node.gen);
+            let mut seen = false;
+            let mut row = 0usize;
+            while row < rows.len() {
+                if rows[row].1 == id {
+                    seen = true;
+                    break;
+                }
+                row += 1;
+            }
+            if !seen {
+                unreferenced += 1;
+            }
+        }
+        index += 1;
+    }
+    CapSlotAudit {
+        slots: rows.len(),
+        violations,
+        unreferenced,
+        kept,
+        skipped_dup_check,
+    }
+}
+
 fn rollback_derived(arena: &mut CapArena, out: &mut Vec<CapId>) {
     while let Some(id) = out.pop() {
         let _ = arena.close(id);
