@@ -264,6 +264,116 @@ class ReplayTests(unittest.TestCase):
         self.assertNotIn("1800", record)
         self.assertNotIn("1800", replay_src)
 
+    def test_campaign_wall_clock_is_not_the_stall_threshold(self):
+        self.assertEqual(common.campaign_timeout_for(2, 10), 9180)
+        self.assertEqual(common.campaign_timeout_for(4, 10), 8040)
+        self.assertEqual(common.campaign_timeout_for(8, 300), 62100)
+        self.assertEqual(common.stall_timeout_for(2), 600)
+        self.assertEqual(common.stall_timeout_for(4), 600)
+        self.assertNotEqual(common.campaign_timeout_for(2, 10), common.stall_timeout_for(2))
+        self.assertIsNone(common.campaign_timeout_for(3, 10))
+        self.assertIsNone(common.campaign_timeout_for(2, 0))
+        spec = importlib.util.spec_from_file_location(
+            "replay_limits", ROOT / "scripts" / "smros-shell-replay.py"
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        replay_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(replay_mod)
+        opts = replay_mod.parse_args(["--case", "hermes-smoke-smp2"])
+        step = {
+            "send": "hermes test-all smoke",
+            "wait": {"until": "^Hermes test-all result: (PASS|FAIL)$", "then_prompt": True},
+            "stall_s": "profile",
+        }
+        stall, wall = replay_mod.step_limits(step, 2, opts)
+        self.assertEqual(stall, 600.0)
+        self.assertEqual(wall, 9180.0)
+        stall4, wall4 = replay_mod.step_limits(step, 4, opts)
+        self.assertEqual(stall4, 600.0)
+        self.assertEqual(wall4, 8040.0)
+        short = dict(step, timeout=2)
+        stall_s, wall_s = replay_mod.step_limits(short, 2, opts)
+        self.assertEqual(stall_s, 600.0)
+        self.assertEqual(wall_s, 2.0)
+        same = dict(step, timeout=600)
+        stall_e, wall_e = replay_mod.step_limits(same, 2, opts)
+        self.assertEqual(stall_e, 600.0)
+        self.assertEqual(wall_e, 9180.0)
+        self.assertEqual(common.failure_key("timeout", "still printing"), "timeout")
+        self.assertNotEqual(
+            common.signature("timeout", "timeout"),
+            common.signature("hang", "op+phase"),
+        )
+
+    def test_wall_clock_is_not_reported_as_stall_hang(self):
+        path = self._case(
+            "wall-clock",
+            [
+                {
+                    "send": "hermes test-all smoke",
+                    "wait": {"until": "^Hermes test-all result: (PASS|FAIL)$", "then_prompt": True},
+                    "timeout": 1.5,
+                    "stall_s": 8,
+                }
+            ],
+        )
+        result = replay(
+            [
+                "--case",
+                path,
+                "--run-cmd",
+                "python3 tests/pty/fake_smros.py",
+                "--grade",
+                "off",
+                "--smp",
+                "2",
+            ],
+            env={"FAKE_MODE": "dribble", "FAKE_DRIBBLE_S": "20"},
+            timeout=25,
+        )
+        self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+        self.assertIn("kind=timeout", result.stdout)
+        self.assertNotIn("kind=hang", result.stdout)
+        runs = sorted((ROOT / "target" / "pty-runs").glob("*-wall-clock/results.json"))
+        self.assertTrue(runs)
+        payload = json.loads(runs[-1].read_text(encoding="utf-8"))
+        self.assertEqual(payload["kind"], "timeout")
+        self.assertEqual(payload["verdict"], "FAIL")
+
+    def test_silence_is_still_a_stall_hang(self):
+        path = self._case(
+            "stall-hang",
+            [
+                {
+                    "send": "hermes test-all smoke",
+                    "wait": {"until": "^Hermes test-all result: (PASS|FAIL)$", "then_prompt": True},
+                    "stall_s": 1.5,
+                }
+            ],
+        )
+        result = replay(
+            [
+                "--case",
+                path,
+                "--run-cmd",
+                "python3 tests/pty/fake_smros.py",
+                "--grade",
+                "off",
+                "--smp",
+                "2",
+            ],
+            env={"FAKE_MODE": "hang"},
+            timeout=25,
+        )
+        self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+        self.assertIn("kind=hang", result.stdout)
+        self.assertNotIn("kind=timeout", result.stdout)
+        runs = sorted((ROOT / "target" / "pty-runs").glob("*-stall-hang/results.json"))
+        self.assertTrue(runs)
+        payload = json.loads(runs[-1].read_text(encoding="utf-8"))
+        self.assertEqual(payload["kind"], "hang")
+
     def test_lock_wait_does_not_kill_a_holder_while_qemu_is_up(self):
         lock_path = "/tmp/smros-pty-held.lock"
         holder = subprocess.Popen(

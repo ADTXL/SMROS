@@ -374,7 +374,7 @@ def run_case(case: dict, smp: int, opts: dict, started: float) -> int:
             failure = outcome
             if opts["fail_fast"] == "off":
                 continue
-            if opts["fail_fast"] == "hard" and outcome["kind"] not in {"panic", "fatal-exc", "hang"}:
+            if opts["fail_fast"] == "hard" and outcome["kind"] not in {"panic", "fatal-exc", "hang", "timeout"}:
                 continue
             break
         code = 0 if failure is None else _code_for(failure["kind"])
@@ -451,11 +451,16 @@ def run_step(
     until = wait.get("until")
     then_prompt = bool(wait.get("then_prompt", bool(until)))
     quiet = opts["quiet_ms"] / 1000.0
-    stall = _stall_for(step, smp, opts)
-    timeout = float(step.get("timeout") or max(stall, 60))
-    if until and "Hermes test-all result" in str(until):
-        timeout = max(timeout, stall)
-    deadline = time.monotonic() + timeout
+    stall, wall = step_limits(step, smp, opts)
+    deadline = None if wall is None else time.monotonic() + wall
+    if _campaign_wait(step):
+        wall_text = "none" if wall is None else f"{wall:.0f}s"
+        common.emit_hb(
+            step_name,
+            started,
+            "running",
+            f"stall={stall:.0f}s wall={wall_text}",
+        )
     last_byte = time.monotonic()
     last_hb = 0.0
     resume_deadline = None
@@ -468,9 +473,10 @@ def run_step(
     while True:
         now = time.monotonic()
         if total and now - started >= total:
-            return _fail("hang", index, send, "", child.since_mark(), restarts=restarts, last_iter=last_iter)
-        if now >= deadline:
-            return _fail("hang", index, send, "", child.since_mark(), restarts=restarts, last_iter=last_iter)
+            return _fail("timeout", index, send, "wall-clock", child.since_mark(), restarts=restarts, last_iter=last_iter)
+        if deadline is not None and now >= deadline:
+            # The guest can still be printing. This is not a stall.
+            return _fail("timeout", index, send, "wall-clock", child.since_mark(), restarts=restarts, last_iter=last_iter)
         data = child.read_some(0.05)
         region = child.since_mark()
         normalized = common.normalize_text(region)
@@ -517,10 +523,14 @@ def run_step(
         if time.monotonic() - last_hb >= hb_every:
             age = time.monotonic() - last_byte
             qemu = "down" if child.exited() else "up"
-            if last_iter:
-                detail = f"iter={last_iter} restarts={restarts} last_output_age={age:.0f}s qemu={qemu}"
+            if wall is None:
+                wall_text = "wall=none"
             else:
-                detail = f"phase={phase} restarts={restarts} last_output_age={age:.0f}s qemu={qemu}"
+                wall_text = f"wall_left={max(0.0, deadline - time.monotonic()):.0f}s"
+            if last_iter:
+                detail = f"iter={last_iter} restarts={restarts} last_output_age={age:.0f}s {wall_text} qemu={qemu}"
+            else:
+                detail = f"phase={phase} restarts={restarts} last_output_age={age:.0f}s {wall_text} qemu={qemu}"
             common.emit_hb(step_name, started, "running", detail)
             last_hb = time.monotonic()
     normalized = common.normalize_text(child.since_mark())
@@ -543,6 +553,43 @@ def _resume_wait() -> float:
     if raw:
         return float(raw)
     return common.RESUME_WAIT_DEFAULT
+
+
+def _campaign_wait(step: dict) -> bool:
+    until = (step.get("wait") or {}).get("until")
+    return bool(until) and "Hermes test-all result" in str(until)
+
+
+def _iterations_for_step(step: dict) -> int:
+    send = str(step.get("send") or "")
+    if not send.startswith("hermes test-all"):
+        return 0
+    parsed = common.parse_hermes_command(send)
+    if not parsed:
+        return 0
+    return int(parsed.get("iterations") or 0)
+
+
+def step_limits(step: dict, smp: int, opts: dict) -> tuple[float, float | None]:
+    """Stall seconds, and the step wall clock (None means stall-only).
+
+    A step that waits for `Hermes test-all result` must not use STALL_TIMEOUT
+    as its wall clock. The wall clock is the Hermes campaign timeout when the
+    case does not set a different one. Reaching it is `timeout`, not `hang`.
+    """
+    stall = _stall_for(step, smp, opts)
+    explicit = step.get("timeout")
+    has_explicit = explicit is not None and explicit != ""
+    if not _campaign_wait(step):
+        if not has_explicit:
+            return stall, max(stall, 60.0)
+        return stall, float(explicit)
+    if has_explicit and float(explicit) != stall:
+        return stall, float(explicit)
+    hermes = common.campaign_timeout_for(smp, _iterations_for_step(step))
+    if hermes is None or float(hermes) <= stall:
+        return stall, None
+    return stall, float(hermes)
 
 
 def _stall_for(step: dict, smp: int, opts: dict) -> float:

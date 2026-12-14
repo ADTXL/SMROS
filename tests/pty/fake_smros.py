@@ -100,6 +100,16 @@ def hermes(line: str) -> None:
     if MODE == "hang":
         time.sleep(30)
         return
+    if MODE == "dribble":
+        # Keep printing. A wall clock must not be reported as a silent stall.
+        emit("Hermes test-all phase posixtest all\n")
+        end = time.monotonic() + float(os.environ.get("FAKE_DRIBBLE_S", "30"))
+        count = 0
+        while time.monotonic() < end:
+            count += 1
+            emit(f"progress tests={count}/1600 pass={count} fail=0\n")
+            time.sleep(0.15)
+        return
     if MODE == "usage" or "bogus" in line or ("posixtest=skip" in line and "sop" not in line):
         emit("usage: hermes test-all suite=smoke|sop\n")
         return

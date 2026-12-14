@@ -264,6 +264,9 @@ def failure_key(
         return ",".join(sorted(problems or []))
     if kind == "expect-miss":
         return f"{command}+{regex}"
+    if kind == "timeout":
+        # Wall clock expired. Not a stall: the guest may still have been printing.
+        return "timeout"
     if kind == "hang":
         op = ""
         phase = ""
@@ -359,6 +362,29 @@ def boot_timeout_for(smp: int) -> int:
 
 def stall_timeout_for(smp: int) -> int:
     return int(profile_values(smp).get("STALL_TIMEOUT", "600"))
+
+
+def campaign_timeout_for(smp: int, iterations: int) -> int | None:
+    """Wall clock from `scripts/run-hermes-campaign.sh` `campaign_timeout`.
+
+    BOOT_TIMEOUT + POSIX_PHASE_BUDGET + iterations * T_ITER_BUDGET
+    + HOST_STAGES_BUDGET + 600. This is not STALL_TIMEOUT. None when the
+    profile does not define those four fields.
+    """
+    if iterations <= 0:
+        return None
+    values = profile_values(smp)
+    keys = ("BOOT_TIMEOUT", "POSIX_PHASE_BUDGET", "T_ITER_BUDGET", "HOST_STAGES_BUDGET")
+    if any(key not in values for key in keys):
+        return None
+    try:
+        boot = int(values["BOOT_TIMEOUT"])
+        posix = int(values["POSIX_PHASE_BUDGET"])
+        per_iter = int(values["T_ITER_BUDGET"])
+        host = int(values["HOST_STAGES_BUDGET"])
+    except ValueError:
+        return None
+    return boot + posix + iterations * per_iter + host + 600
 
 
 def load_case(name: str) -> dict:

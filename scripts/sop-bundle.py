@@ -255,7 +255,7 @@ def _post_status(text: str) -> list[str]:
 
 def _excerpt(text: str, bad_index: int, kind: str) -> str:
     lines = text.splitlines()
-    if kind == "hang" or bad_index >= len(lines):
+    if kind in {"hang", "timeout"} or bad_index >= len(lines):
         window = lines[-400:]
     else:
         start = max(0, bad_index - 300)
@@ -267,7 +267,7 @@ def _excerpt(text: str, bad_index: int, kind: str) -> str:
 
 def _bad_line(text: str, kind: str) -> tuple[int, str]:
     lines = text.splitlines()
-    if kind == "hang":
+    if kind in {"hang", "timeout"}:
         return (len(lines) - 1 if lines else 0, lines[-1] if lines else "")
     for index, line in enumerate(lines):
         if common.FATAL_RE.search(line) or common.SOFT_FAIL_RE.search(line) or line.startswith("Hermes test-all result: FAIL"):
