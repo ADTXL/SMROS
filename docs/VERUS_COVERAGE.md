@@ -267,7 +267,7 @@ work, and the 16 patches under `third_party/posixtest/patches/` stay as they are
   - 待证明
 - `src/syscall/handle_namespace_logic_shared.rs`
   - 已证明
-    全部 `smros_hns_*_body` 宏在 harness 里展开，信任仅限 vstd 的 `Vec` 规范。`free_slots` / `find_free` / `lookup` / `close` / `insert` 与原有 6 个 `smros_handle_*_body` 的 ensures 约束结果。transfer 的 `verified_hns_transfer_check` 证明 check 不改目的表 `slots@`，且成功蕴含 `hns_distinct`。`verified_hns_transfer_commit` / `to` / `within` 只在输入长度为 0 时保证 `hns_wf`、`slots@` 不变和 `hns_evolves`；非空成功路径的 S5 失败原子、I4 表隔离和 `hns_moved` 还没有 exec ensures（`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification` 只陈述定义）。G1 单步由 `lemma_hns_close_kills_old_handles` 证明，迹版本在 M3-5。
+    全部 `smros_hns_*_body` 宏在 harness 里展开，信任仅限 vstd 的 `Vec` 规范。`free_slots` / `find_free` / `lookup` / `close` / `insert` 与原有 6 个 `smros_handle_*_body` 的 ensures 约束结果。transfer 的 `verified_hns_transfer_check` 证明 check 不改目的表 `slots@`，且成功蕴含 `hns_distinct`。`verified_hns_transfer_commit` / `to` / `within` 只在输入长度为 0 时保证 `hns_wf`、`slots@` 不变和 `hns_evolves`；非空成功路径的 S5 失败原子、I4 表隔离和 `hns_moved` 还没有 exec ensures（`lemma_hns_isolation`、`lemma_hns_transfer_no_amplification` 只陈述定义）。G1 单步由 `lemma_hns_close_kills_old_handles` 证明，迹版本由 `lemma_hns_g1_trace` 证明。9 个生产宏变异：`hns-lookup-no-gen`、`hns-lookup-no-retired`、`hns-close-no-bump`、`hns-close-wraps`、`hns-insert-retired`、`hns-insert-push-first`、`hns-transfer-no-distinct`、`hns-transfer-commit-before-check`、`hns-within-close-before-insert`。
 - `src/syscall/handle_namespace.rs`
   - 待证明
     方法包装（一行宏调用，IT 合同测试保证）与按对象扫描的辅助方法，M5 删除或改写。
