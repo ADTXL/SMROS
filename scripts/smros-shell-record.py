@@ -150,7 +150,7 @@ def record(argv: list[str]) -> int:
     smp = int(_value(argv, "--smp") or os.environ.get("QEMU_SMP") or "4")
     out = _value(argv, "--out")
     run_cmd = _run_cmd(argv)
-    lock_wait = float(_value(argv, "--lock-wait") or "1800")
+    lock_wait = common.clamp_lock_wait(float(_value(argv, "--lock-wait") or str(common.LOCK_WAIT_MAX)))
     no_lock = "--no-lock" in argv
     note = _value(argv, "--note") or ""
     grade_mode = _value(argv, "--grade") or "auto"
@@ -159,8 +159,8 @@ def record(argv: list[str]) -> int:
     if not no_lock:
         try:
             lock = common.gate_lock(lock_wait, "pty-record")
-        except common.LockBusy:
-            print(common.hb_line("record", 0, "blocked", "gate lock busy"), flush=True)
+        except common.LockBusy as exc:
+            print(common.hb_line("record", 0, "blocked", str(exc)), flush=True)
             return 3
     stamp = time.strftime("%Y%m%d-%H%M%S")
     session = Path(out) if out else sessions_root() / stamp
@@ -178,6 +178,7 @@ def record(argv: list[str]) -> int:
     assembler = KeyLine()
     commands: list[dict] = []
     fatal = False
+    prelude_written = False
     last_fsync = time.monotonic()
     last_status = 0.0
     last_output = time.monotonic()
@@ -199,7 +200,7 @@ def record(argv: list[str]) -> int:
                 pass
             OLD_ATTR = None
 
-    def finalize(ended_by: str) -> None:
+    def finalize(ended_by: str) -> str:
         keys.close()
         events.close()
         child.close()
@@ -217,10 +218,13 @@ def record(argv: list[str]) -> int:
             "env_qemu_smp": env.get("QEMU_SMP"),
         }
         (session / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        if not prelude_written and not (session / "make-prelude.log").is_file():
+            (session / "make-prelude.log").write_bytes(b"")
         _link_latest(session)
         restore_tty()
         if grade_mode != "off" and any(item["line"].startswith("hermes test-all ") for item in commands):
-            _grade_session(session, smp, ended_by)
+            return _grade_session(session, smp, ended_by, run_cmd=bool(run_cmd))
+        return "FAIL" if ended_by == "fatal" else "PASS"
 
     def on_stop(signum: int, _frame: object) -> None:
         if child.fd >= 0 and not child.exited():
@@ -241,6 +245,7 @@ def record(argv: list[str]) -> int:
     import select
 
     stdin_fd = sys.stdin.fileno()
+    verdict = "PASS"
     try:
         while not child.exited():
             watch = [stdin_fd]
@@ -278,6 +283,10 @@ def record(argv: list[str]) -> int:
                         os.write(sys.stdout.fileno(), data)
                     except OSError:
                         pass
+            if not prelude_written and b"Starting QEMU..." in child.window:
+                marker = child.window.find(b"Starting QEMU...")
+                (session / "make-prelude.log").write_bytes(bytes(child.window[:marker]))
+                prelude_written = True
             text = child.window_text()
             new_banners = len(common.BANNER_RE.findall(text))
             while banners < new_banners:
@@ -324,12 +333,12 @@ def record(argv: list[str]) -> int:
             f"command={current}\niter={last_iter}\nidle={time.monotonic() - last_output:.0f}\nrestarts={max(0, banners - 1)}\n",
             encoding="utf-8",
         )
-        finalize(ended)
+        verdict = finalize(ended)
     finally:
         restore_tty()
         if lock is not None:
             lock.release()
-    if fatal:
+    if verdict == "FAIL":
         print(common.hb_line("record", time.monotonic() - started, "done", f"verdict=FAIL 会话 {session}"), flush=True)
         return 1
     print(common.hb_line("record", time.monotonic() - started, "done", f"verdict=PASS 会话 {session}"), flush=True)
@@ -397,7 +406,7 @@ def _command_entry(index: int, line: str, t_start: float, typed: bytes) -> dict:
     return entry
 
 
-def _grade_session(session: Path, smp: int, ended_by: str) -> None:
+def _grade_session(session: Path, smp: int, ended_by: str, *, run_cmd: bool = False) -> str:
     raw_path = session / "transcript.raw"
     raw = raw_path.read_bytes() if raw_path.is_file() else b""
     marker = raw.find(b"Starting QEMU...")
@@ -415,13 +424,14 @@ def _grade_session(session: Path, smp: int, ended_by: str) -> None:
     text = serial.read_text(encoding="utf-8", errors="replace")
     parsed = common.parse_hermes_in_log(text) or {}
     mode = "strict" if parsed.get("strict") else "advisory"
+    post_guest = _post_guest_for_record(session, text, ended_by, run_cmd=run_cmd)
     graded = common.grade_serial(
         text,
         smp=smp,
         suite=parsed.get("suite"),
         iterations=int(parsed.get("iterations") or 0),
         seed=int(parsed.get("seed") or 1),
-        post_guest=None,
+        post_guest=post_guest,
         mode=mode,
     )
     verdict = "PASS" if graded["rc"] == 0 and ended_by != "fatal" else "FAIL"
@@ -429,6 +439,79 @@ def _grade_session(session: Path, smp: int, ended_by: str) -> None:
         json.dumps({"verdict": verdict, "grade": graded, "ended_by": ended_by}) + "\n",
         encoding="utf-8",
     )
+    return verdict
+
+
+def _post_guest_for_record(session: Path, text: str, ended_by: str, *, run_cmd: bool) -> str | None:
+    """Attach el0/skt/st when the guest deferred them. Never starts a nested QEMU.
+
+    A fake `--run-cmd` child is not `make run`. Guest FAIL still records
+    `not-run` so the summarizer sees the three stages. A real PASS that
+    deferred host stages is graded only after this QEMU has exited; the
+    stages themselves are separate `make` invocations, same as replay.
+    """
+    path = session / "post-guest.log"
+    guest = common.RESULT_RE.search(text)
+    guest_pass = bool(guest and guest.group(1) == "PASS")
+    deferred = bool(common.DEFERRED_RE.search(text))
+    if run_cmd:
+        if guest is not None and (not guest_pass or ended_by == "fatal"):
+            _write_post_guest_not_run(path)
+            return str(path)
+        return None
+    if guest_pass and deferred and ended_by != "fatal":
+        if common.qemu_running():
+            _write_post_guest_not_run(path)
+            path.write_text(
+                path.read_text(encoding="utf-8") + "skipped: qemu-system still running; not nesting QEMU\n",
+                encoding="utf-8",
+            )
+            return str(path)
+        _run_record_post_guest(session, path)
+        return str(path)
+    if (guest is not None and not guest_pass) or ended_by == "fatal":
+        _write_post_guest_not_run(path)
+        return str(path)
+    return None
+
+
+def _write_post_guest_not_run(path: Path) -> None:
+    path.write_text(
+        "".join(f"Post-guest stage {name} not-run\n" for name in ("el0", "skt", "st")),
+        encoding="utf-8",
+    )
+
+
+def _run_record_post_guest(session: Path, log: Path) -> None:
+    stages = [
+        ("el0", [sys.executable, str(ROOT / "tests/security/aarch64/run_el0_cases.py"), "--timeout", "180"]),
+        (
+            "skt",
+            [
+                "make",
+                "skt",
+                "SMROS_HERMES_ISOLATED=1",
+                f"FXFS_DISK={session / 'skt-fxfs.img'}",
+                f"SMROS_ST_LOG={session / 'skt-serial.log'}",
+            ],
+        ),
+        (
+            "st",
+            [
+                "make",
+                "st",
+                "SMROS_HERMES_ISOLATED=1",
+                f"FXFS_DISK={session / 'st-fxfs.img'}",
+                f"SMROS_ST_LOG={session / 'st-serial.log'}",
+            ],
+        ),
+    ]
+    with log.open("ab") as handle:
+        for name, cmd in stages:
+            proc = __import__("subprocess").run(cmd, cwd=ROOT, stdout=handle, stderr=__import__("subprocess").STDOUT)
+            word = "PASS" if proc.returncode == 0 else "FAIL"
+            handle.write(f"Post-guest stage {name} {word}\n".encode())
+            handle.flush()
 
 
 def _forward_winch(child: common.PtyChild) -> None:

@@ -41,10 +41,12 @@ def main(argv: list[str]) -> int:
         print(opts["error"], file=sys.stderr)
         return 2
     started = time.monotonic()
+    if opts["print_argv"]:
+        return _print_launch_argv(opts)
     try:
         lock = common.gate_lock(opts["lock_wait"], "pty-replay")
-    except common.LockBusy:
-        print(common.hb_line("replay", time.monotonic() - started, "blocked", "gate lock busy"), flush=True)
+    except common.LockBusy as exc:
+        print(common.hb_line("replay", time.monotonic() - started, "blocked", str(exc)), flush=True)
         return 75
     try:
         plan = build_plan(opts)
@@ -83,7 +85,8 @@ def parse_args(argv: list[str]) -> dict:
         "stall": None,
         "total_secs": 0,
         "fail_fast": "soft",
-        "lock_wait": 1800.0,
+        "lock_wait": common.LOCK_WAIT_MAX,
+        "print_argv": False,
         "disk_from": None,
         "keep_disk": False,
         "no_build": False,
@@ -142,7 +145,9 @@ def parse_args(argv: list[str]) -> dict:
         elif arg == "--fail-fast":
             opts["fail_fast"] = need()
         elif arg == "--lock-wait":
-            opts["lock_wait"] = float(need())
+            opts["lock_wait"] = common.clamp_lock_wait(float(need()))
+        elif arg == "--print-argv":
+            opts["print_argv"] = True
         elif arg == "--disk-from":
             opts["disk_from"] = need()
         elif arg == "--keep-disk":
@@ -237,6 +242,32 @@ def build_plan(opts: dict) -> list[tuple[dict, int]] | int:
     return cases
 
 
+def make_run_argv(disk: Path, smp: int) -> list[str]:
+    """`make run` argv. FXFS_DISK and QEMU_SMP are command-line assignments."""
+    return ["make", "run", f"FXFS_DISK={disk}", f"QEMU_SMP={smp}"]
+
+
+def _print_launch_argv(opts: dict) -> int:
+    """Print the make argv and exit. Does not take the lock or start QEMU."""
+    plan = build_plan(opts)
+    if isinstance(plan, int):
+        return plan
+    if not plan:
+        print("no cases", file=sys.stderr)
+        return 2
+    lines: list[str] = []
+    for case, smp in plan:
+        if opts["out"]:
+            run = Path(opts["out"])
+        else:
+            run = ROOT / "target" / "pty-runs" / f"print-argv-smp{smp}-{case.get('name', 'case')}"
+        disk = run / "fxfs.img"
+        argv = list(opts["run_cmd"]) if opts["run_cmd"] else make_run_argv(disk, smp)
+        lines.append(" ".join(shlex.quote(part) for part in argv))
+    print("\n".join(lines))
+    return 0
+
+
 def _smp_list(opts: dict, default: list[int]) -> list[int]:
     if not opts["smp"]:
         return default
@@ -304,8 +335,9 @@ def run_case(case: dict, smp: int, opts: dict, started: float) -> int:
     if not opts["run_cmd"]:
         # FXFS_DISK is a makefile `=` assignment, so the environment does not
         # override it. Pass it on the command line or every run shares smros-fxfs.img.
+        # QEMU_SMP stays on the command line too (M2); do not drop it.
         env["FXFS_DISK"] = str(disk)
-        argv = ["make", "run", f"FXFS_DISK={disk}", f"QEMU_SMP={smp}"]
+        argv = make_run_argv(disk, smp)
     else:
         argv = list(opts["run_cmd"])
     child = common.PtyChild(argv, env, str(ROOT), str(run / "transcript.raw"))
@@ -699,6 +731,8 @@ def _finish(
         "iterations": int(parsed.get("iterations") or 0) if parsed else None,
     }
     (run / "results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    # This run's signature, not the newest file under target/. repro.sh reads it.
+    (run / "signature.txt").write_text(sig + "\n", encoding="utf-8")
     if failure is not None and not opts["no_bundle"]:
         bundle_main = ROOT / "scripts" / "sop-bundle.py"
         proc = __import__("subprocess").run(

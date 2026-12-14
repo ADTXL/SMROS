@@ -41,7 +41,47 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+branch_name_ok() {
+  # Any card on a work-item branch: M1, M2, M3-6, M4-5, …
+  case "$1" in
+    wi/WI-*/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 if [ "$SELF_TEST" = 1 ]; then
+  fail=0
+  probe() {
+    local name="$1" want="$2" got=no
+    if branch_name_ok "$name"; then got=yes; fi
+    if [ "$got" != "$want" ]; then
+      echo "branch_name_ok $name => $got, want $want" >&2
+      fail=1
+    fi
+  }
+  probe "wi/WI-PTY-20261213/M1" yes
+  probe "wi/WI-PTY-20261213/M2" yes
+  probe "wi/WI-YYYYMMDD-NNN/M3-6" yes
+  probe "wi/WI-YYYYMMDD-NNN/M4-5" yes
+  probe "master" no
+  probe "feat/pty-loop" no
+  probe "wi/not-a-workitem/M1" no
+  if ! grep -q 'if ! branch_ok_for_commit; then' "$0"; then
+    echo "branch_ok_for_commit is not called" >&2
+    fail=1
+  fi
+  if ! grep -q 'clamp_lock_wait' "$ROOT/scripts/smros-shell-replay.py"; then
+    echo "replay lock wait is not capped" >&2
+    fail=1
+  fi
+  if ! grep -q 'clamp_lock_wait' "$ROOT/scripts/smros-shell-record.py"; then
+    echo "record lock wait is not capped" >&2
+    fail=1
+  fi
+  if [ "$fail" != 0 ]; then
+    echo "[PTY-LOOP] [loop:self-test] [00:00:00] [Status: blocked] [self-test failed]" >&2
+    exit 1
+  fi
   echo "[PTY-LOOP] [loop:self-test] [00:00:00] [Status: done] [self-test ok]"
   exit 0
 fi
@@ -220,15 +260,12 @@ maybe_push() {
   [ "$PUSH" = 1 ] || return 0
   local br
   br="$(git rev-parse --abbrev-ref HEAD)"
-  case "$br" in
-    wi/WI-*/M1|wi/WI-*/M2)
-      git push -u origin "$br"
-      ;;
-    *)
-      echo "REFUSE: current branch $br is not wi/<WI-ID>/M1|M2; refusing to push" >&2
-      exit 3
-      ;;
-  esac
+  if branch_name_ok "$br"; then
+    git push -u origin "$br"
+    return 0
+  fi
+  echo "REFUSE: current branch $br is not wi/<WI-ID>/<card>; refusing to push" >&2
+  exit 3
 }
 
 on_pass() {
@@ -240,11 +277,11 @@ on_pass() {
 branch_ok_for_commit() {
   local br
   br="$(git rev-parse --abbrev-ref HEAD)"
-  case "$br" in
-    wi/WI-*/M1|wi/WI-*/M2|feat/pty-loop) return 0 ;;
-  esac
-  # Unit tests and local dry-runs may sit on a feature branch. Push is still refused.
-  return 0
+  if branch_name_ok "$br"; then
+    return 0
+  fi
+  echo "REFUSE: current branch $br is not wi/<WI-ID>/<card>; refusing to commit" >&2
+  return 1
 }
 
 remember_sig() {
@@ -273,6 +310,9 @@ if [ "$MODE" = "assist" ]; then
     exit 10
   fi
   before="$(head_now)"
+  if ! branch_ok_for_commit; then
+    exit 3
+  fi
   if ! call_cli; then
     alert 22 "CLI failed"
   fi
@@ -313,6 +353,9 @@ while [ "$iter" -le "$MAX_ITER" ]; do
     alert 21 "reached max-iter ${MAX_ITER} sig=${sig}"
   fi
   before="$(head_now)"
+  if ! branch_ok_for_commit; then
+    exit 3
+  fi
   if ! call_cli; then
     alert 22 "CLI failed"
   fi

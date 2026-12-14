@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -15,6 +16,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# A fresh worktree has no target/. Tests must not depend on a previous build.
+(ROOT / "target").mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("SMROS_GATE_LOCK", "/tmp/smros-pty-test.lock")
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 import sys
@@ -198,6 +201,8 @@ class ReplayTests(unittest.TestCase):
                 timeout=20,
             )
             self.assertEqual(result.returncode, code, f"{mode}\n{result.stdout}\n{result.stderr}")
+            signatures = sorted((ROOT / "target" / "pty-runs").glob(f"*-mode-{mode}/signature.txt"))
+            self.assertTrue(signatures, mode)
             if marker == "bundle":
                 self.assertTrue(list((ROOT / "target" / "pty-runs").glob("*/bundle/summary.md")))
             if marker == "restarts":
@@ -215,6 +220,49 @@ class ReplayTests(unittest.TestCase):
             env={"FAKE_MODE": "usage"},
         )
         self.assertEqual(allowed_run.returncode, 0, allowed_run.stdout + allowed_run.stderr)
+
+    def test_make_run_argv_passes_fxfs_disk_and_qemu_smp(self):
+        run_dir = ROOT / "target" / "argv-check-run"
+        result = run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "smros-shell-replay.py"),
+                "--case",
+                "basic-state",
+                "--smp",
+                "4",
+                "--out",
+                str(run_dir),
+                "--print-argv",
+            ]
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        disk = run_dir / "fxfs.img"
+        self.assertIn(f"FXFS_DISK={disk}", result.stdout)
+        self.assertIn("QEMU_SMP=4", result.stdout)
+        self.assertNotIn("Starting QEMU", result.stdout + result.stderr)
+        self.assertFalse((run_dir / "transcript.raw").exists())
+        capped = run(
+            [
+                sys.executable,
+                "-c",
+                "import importlib.util; from pathlib import Path; "
+                "p=Path('scripts/smros-shell-replay.py'); "
+                "s=importlib.util.spec_from_file_location('replay_mod', p); "
+                "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                "long=m.parse_args(['--case','basic-state','--lock-wait','1800']); "
+                "default=m.parse_args(['--case','basic-state']); "
+                "assert long['lock_wait']<=60, long; assert default['lock_wait']<=60, default; "
+                "print(default['lock_wait'])",
+            ]
+        )
+        self.assertEqual(capped.returncode, 0, capped.stdout + capped.stderr)
+        self.assertLessEqual(float(capped.stdout.strip()), 60.0)
+        self.assertEqual(common.clamp_lock_wait(1800), 60.0)
+        record = (ROOT / "scripts" / "smros-shell-record.py").read_text(encoding="utf-8")
+        replay_src = (ROOT / "scripts" / "smros-shell-replay.py").read_text(encoding="utf-8")
+        self.assertNotIn("1800", record)
+        self.assertNotIn("1800", replay_src)
 
     def test_lock_wait_does_not_kill_a_holder_while_qemu_is_up(self):
         lock_path = "/tmp/smros-pty-held.lock"
@@ -235,6 +283,7 @@ class ReplayTests(unittest.TestCase):
                 timeout=10,
             )
             self.assertEqual(result.returncode, 75, result.stdout + result.stderr)
+            self.assertIn("qemu-system is running", result.stdout + result.stderr)
             self.assertIsNone(holder.poll())
             self.assertIsNone(qemu.poll())
         finally:
@@ -399,6 +448,85 @@ class RecordTests(unittest.TestCase):
             if exported.exists():
                 exported.unlink()
 
+    def test_fail_at_iter_returns_1(self):
+        import pty
+        import select
+
+        out = ROOT / "target" / "shell-sessions" / "unit-fail-at-iter"
+        if out.exists():
+            subprocess.run(["rm", "-rf", str(out)], check=False)
+        master, slave = pty.openpty()
+        env = os.environ.copy()
+        env["FAKE_MODE"] = "fail-at-iter"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["SMROS_GATE_LOCK"] = "/tmp/smros-pty-test.lock"
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "smros-shell-record.py"),
+                "--run-cmd",
+                "python3 tests/pty/fake_smros.py",
+                "--no-lock",
+                "--out",
+                str(out),
+            ],
+            stdin=slave,
+            stdout=slave,
+            stderr=subprocess.PIPE,
+            cwd=ROOT,
+            env=env,
+        )
+        captured = bytearray()
+
+        def pump_until_exit(timeout: float) -> None:
+            deadline = time.monotonic() + timeout
+            while proc.poll() is None and time.monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.1)
+                if master in ready:
+                    try:
+                        captured.extend(os.read(master, 4096))
+                    except OSError:
+                        return
+
+        try:
+            pump_until_exit(1.0)
+            os.write(master, b"hermes test-all smoke\r")
+            pump_until_exit(1.0)
+            os.write(master, b"quit\r")
+            pump_until_exit(60)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            else:
+                deadline = time.monotonic() + 1
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.1)
+                    if not ready:
+                        break
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    captured.extend(chunk)
+            os.close(master)
+            os.close(slave)
+        err = ""
+        if proc.stderr is not None:
+            err = proc.stderr.read().decode()
+            proc.stderr.close()
+        text = captured.decode("utf-8", "replace")
+        self.assertEqual(proc.returncode, 1, text + "\n" + err)
+        self.assertIn("verdict=FAIL", text + err)
+        verdict = json.loads((out / "verdict.json").read_text(encoding="utf-8"))
+        self.assertEqual(verdict["verdict"], "FAIL")
+        self.assertTrue((out / "make-prelude.log").is_file())
+        post = (out / "post-guest.log").read_text(encoding="utf-8")
+        for stage in ("el0", "skt", "st"):
+            self.assertIn(f"Post-guest stage {stage} not-run", post)
+
 
 class GradeTests(unittest.TestCase):
     def summarizer(self):
@@ -477,6 +605,8 @@ def advisory_sop_log(module) -> str:
 
 class BundleTests(unittest.TestCase):
     def test_bundle_excerpt_repro_and_stable_signature(self):
+        (ROOT / "target").mkdir(parents=True, exist_ok=True)
+
         def panic_log(location: str, seed: str, iteration: str, address: str, stamp: str) -> str:
             lines = [f"[{stamp}] boot", f"hermes test-all sop seed={seed}"]
             lines.extend(f"pad {index}" for index in range(320))
@@ -520,11 +650,112 @@ class BundleTests(unittest.TestCase):
         text = Path(nosed.stdout.strip().splitlines()[-1], "repro.sh").read_text(encoding="utf-8")
         self.assertIn("seed=1", text)
         self.assertIn("iterations=5", text)
+        self.assertIn('git -C "$(dirname "$0")" rev-parse --show-toplevel', text)
+        self.assertNotIn('basename "$PWD"', text)
+        self.assertIn('"$OUT/signature.txt"', text)
+        self.assertNotIn("find target/pty-runs", text)
+
+    def test_repro_runs_when_checkout_is_not_named_smros_pty(self):
+        (ROOT / "target").mkdir(parents=True, exist_ok=True)
+        serial = ROOT / "target" / "repro-name-panic.log"
+        serial.write_text(
+            "hermes test-all sop seed=9\nHermes test-all iteration 12/100 op=echo\nKERNEL PANIC at src/foo.rs:10\n",
+            encoding="utf-8",
+        )
+        made = run(
+            [sys.executable, str(ROOT / "scripts" / "sop-bundle.py"), "--serial", str(serial), "--profile", "smp8"]
+        )
+        self.assertEqual(made.returncode, 1, made.stderr)
+        bundle = Path(made.stdout.strip().splitlines()[-1])
+        repro = (bundle / "repro.sh").read_text(encoding="utf-8")
+        expected = (bundle / "signature.txt").read_text(encoding="utf-8").strip()
+        tmp = Path(tempfile.mkdtemp(prefix="pty-repro-"))
+        repo = tmp / "wt-not-pty"
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(tmp)], check=False))
+        self.assertNotEqual(repo.name, "smros-pty")
+        (repo / "scripts").mkdir(parents=True)
+        (repo / "bundle").mkdir()
+        stub = "\n".join(
+            [
+                "#!/usr/bin/env python3",
+                "import os, sys",
+                "from pathlib import Path",
+                "args = sys.argv[1:]",
+                "if '--out' not in args:",
+                "    print('missing --out', file=sys.stderr)",
+                "    raise SystemExit(2)",
+                "out = Path(args[args.index('--out') + 1])",
+                "out.mkdir(parents=True, exist_ok=True)",
+                "(out / 'signature.txt').write_text(os.environ.get('REPRO_STUB_SIG', '') + chr(10), encoding='utf-8')",
+                "Path('ran-in.txt').write_text(str(Path.cwd()), encoding='utf-8')",
+                "raise SystemExit(1)",
+                "",
+            ]
+        )
+        script = repo / "scripts" / "smros-shell-replay.py"
+        script.write_text(stub, encoding="utf-8")
+        script.chmod(0o755)
+        (repo / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+        (repo / "bundle" / "repro.sh").write_text(repro, encoding="utf-8")
+        (repo / "bundle" / "repro.sh").chmod(0o755)
+        subprocess.check_call(["git", "init", "-b", "wi/WI-PTY-REPRO/unit"], cwd=repo, stdout=subprocess.DEVNULL)
+        env = os.environ.copy()
+        env["REPRO_STUB_SIG"] = expected
+        ran = subprocess.run(
+            ["bash", str(repo / "bundle" / "repro.sh")],
+            cwd=tmp,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
+        self.assertIn("REPRODUCED", ran.stdout)
+        self.assertNotIn("DIFFERENT-FAILURE", ran.stdout)
+        self.assertEqual((repo / "ran-in.txt").read_text(encoding="utf-8").strip(), str(repo))
+        shutil.rmtree(repo / ".git")
+        (repo / "ran-in.txt").unlink()
+        fallback = subprocess.run(
+            ["bash", str(repo / "bundle" / "repro.sh")],
+            cwd=tmp,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(fallback.returncode, 1, fallback.stdout + fallback.stderr)
+        self.assertIn("REPRODUCED", fallback.stdout)
+        self.assertEqual((repo / "ran-in.txt").read_text(encoding="utf-8").strip(), str(repo))
+        env["REPRO_STUB_SIG"] = "deadbeefdead"
+        other = subprocess.run(
+            ["bash", str(repo / "bundle" / "repro.sh")],
+            cwd=tmp,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(other.returncode, 1, other.stdout + other.stderr)
+        self.assertIn("DIFFERENT-FAILURE", other.stdout)
+        self.assertNotIn("REPRODUCED", other.stdout)
 
 
 class LoopTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pty-loop-"))
+        self.real_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.repo = self.tmp / "loop-repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        shutil.copy(ROOT / "scripts" / "sop-loop.sh", self.repo / "scripts" / "sop-loop.sh")
+        subprocess.check_call(["git", "init", "-b", "wi/WI-PTY-LOOPTEST/unit"], cwd=self.repo, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "config", "user.email", "pty-loop@local"], cwd=self.repo)
+        subprocess.check_call(["git", "config", "user.name", "pty-loop"], cwd=self.repo)
+        subprocess.check_call(["git", "add", "scripts/sop-loop.sh"], cwd=self.repo)
+        subprocess.check_call(
+            ["git", "-c", "commit.gpgsign=false", "commit", "-m", "base"],
+            cwd=self.repo,
+            stdout=subprocess.DEVNULL,
+        )
         self.calls = self.tmp / "calls"
         self.count = self.tmp / "count"
         self.stage_green = self.tmp / "stage-green"
@@ -580,13 +811,11 @@ class LoopTests(unittest.TestCase):
         )
         self.replay.chmod(0o755)
         self.cli.chmod(0o755)
-        self.head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
     def tearDown(self):
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        if head != self.head:
-            subprocess.check_call(["git", "reset", "--soft", self.head], cwd=ROOT)
         subprocess.run(["rm", "-rf", str(self.tmp)], check=False)
+        self.assertEqual(head, self.real_head, "LoopTests must not commit on the repository under test")
 
     def loop(self, args: list[str], env: dict, timeout: float = 20) -> subprocess.CompletedProcess[str]:
         base = {
@@ -597,7 +826,22 @@ class LoopTests(unittest.TestCase):
             "SMROS_LOOP_FIX": "1",
         }
         base.update(env)
-        return run(["bash", str(ROOT / "scripts" / "sop-loop.sh"), *args], env=base, timeout=timeout)
+        return run(["bash", str(self.repo / "scripts" / "sop-loop.sh"), *args], env=base, timeout=timeout)
+
+    def test_refuses_commit_off_the_wi_branch(self):
+        subprocess.check_call(
+            ["git", "checkout", "-B", "topic"],
+            cwd=self.repo,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        refused = self.loop(
+            ["--mode", "auto", "--stage", "case:demo", "--max-iter", "3", "--heartbeat", "30"],
+            {"FAKE_CLI_ACTION": "commit"},
+        )
+        self.assertEqual(refused.returncode, 3, refused.stdout + refused.stderr)
+        self.assertIn("REFUSE", refused.stdout + refused.stderr)
+        self.assertNotIn("cli", self.calls.read_text(encoding="utf-8") if self.calls.exists() else "")
 
     def test_same_signature_fuse_and_limits(self):
         same = self.loop(

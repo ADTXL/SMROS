@@ -347,27 +347,40 @@ def _repro(
     return f"""#!/usr/bin/env bash
 # Re-run the failure. Level 1 is the short command; level 2 is the original.
 set -euo pipefail
-cd "$(dirname "$0")"
-while [ "$(basename "$PWD")" != "smros-pty" ] && [ "$PWD" != "/" ]; do
-  cd ..
-done
+root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$root" ]; then
+  dir="$(cd "$(dirname "$0")" && pwd)"
+  while [ "$dir" != "/" ]; do
+    if [ -f "$dir/Makefile" ] && [ -f "$dir/scripts/smros-shell-replay.py" ]; then
+      root="$dir"
+      break
+    fi
+    dir="$(dirname "$dir")"
+  done
+fi
+if [ -z "$root" ] || [ ! -d "$root" ]; then
+  echo "cannot locate repository root" >&2
+  exit 127
+fi
+cd "$root"
 LEVEL=1
 if [ "${{1:-}}" = "--level" ]; then
   LEVEL="${{2:-1}}"
 fi
 LOG="$(mktemp)"
+OUT="$root/target/pty-runs/repro-$$"
+mkdir -p "$OUT"
 set +e
 if [ "$LEVEL" = "2" ]; then
-  {level2} >"$LOG" 2>&1
+  {level2} --out "$OUT" >"$LOG" 2>&1
 else
-  {level1} >"$LOG" 2>&1
+  {level1} --out "$OUT" >"$LOG" 2>&1
 fi
 rc=$?
 set -e
 sig=""
-latest="$(find target/pty-runs target/sop-bundles -name signature.txt -printf '%T@ %p\\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2- || true)"
-if [ -n "$latest" ]; then
-  sig="$(tr -d '[:space:]' < "$latest")"
+if [ -f "$OUT/signature.txt" ]; then
+  sig="$(tr -d '[:space:]' < "$OUT/signature.txt")"
 fi
 expected="{signature}"
 if [ "$rc" -ne 0 ] && [ "$sig" = "$expected" ]; then

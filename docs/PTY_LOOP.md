@@ -2,7 +2,7 @@
 
 验证入口是在真实 `make run` 的交互 shell 里输入 `hermes test-all smoke` 或 `hermes test-all sop`。`scripts/hermes-sop.sh` 不是这条路径的入口。
 
-同一时刻只能有一个真 QEMU。launcher 固定占 7070。启动会占 QEMU 的命令必须包在 `flock -o -w 60 /tmp/smros-gate.lock` 里，并且带上 `SMROS_GATE_LOCK_HELD=1`，否则 launcher 会继承锁 fd，别的 smoke 会一直等。等锁超过 60 秒、本机没有 `qemu-system`、锁却被空闲的 `smros-vm-launcher` 占着时，工具会清掉那个空闲 launcher。有 QEMU 在跑就继续有界等待，不杀别人的进程。
+同一时刻只能有一个真 QEMU。launcher 固定占 7070。启动会占 QEMU 的命令必须包在 `flock -o -w 60 /tmp/smros-gate.lock` 里，并且带上 `SMROS_GATE_LOCK_HELD=1`，否则 launcher 会继承锁 fd，别的 smoke 会一直等。录制和回放的 `--lock-wait` 默认 60 秒，更大的值也会被压到 60 秒；超时后打印持锁者和本机有没有 `qemu-system`，然后返回，不空等。本机没有 `qemu-system`、锁却被空闲的 `smros-vm-launcher` 占着时，工具会清掉那个空闲 launcher。有 QEMU 在跑就不杀别人的进程。
 
 ## 五个用法
 

@@ -76,6 +76,23 @@ class LockBusy(TimeoutError):
     """The gate lock was not acquired before the bounded wait expired."""
 
 
+# One flock wait. R6: never block past 60s; diagnose and return instead.
+LOCK_WAIT_MAX = 60.0
+
+
+def clamp_lock_wait(wait_s: float) -> float:
+    """Cap a gate-lock wait at 60 seconds. Larger requests are not honored."""
+    try:
+        value = float(wait_s)
+    except (TypeError, ValueError):
+        return LOCK_WAIT_MAX
+    if value < 0:
+        return 0.0
+    if value > LOCK_WAIT_MAX:
+        return LOCK_WAIT_MAX
+    return value
+
+
 def gate_path() -> str:
     return os.environ.get("SMROS_GATE_LOCK", "/tmp/smros-gate.lock")
 
@@ -489,12 +506,33 @@ class GateLock:
         self.release()
 
 
+def diagnose_gate_lock(path: str | None = None) -> str:
+    """One line: who holds the lock, and whether qemu-system is running."""
+    target = path or gate_path()
+    rows: list[str] = []
+    for pid in lock_holders(target):
+        cmd = " ".join(_cmdline(pid).split())
+        if len(cmd) > 160:
+            cmd = cmd[:160]
+        rows.append(f"pid={pid} cmd={cmd or '?'}")
+    holders = "; ".join(rows) if rows else "no visible holder"
+    if qemu_running():
+        state = "qemu-system is running; not killing other processes"
+    else:
+        state = "no qemu-system is running"
+    return f"{holders}; {state}"
+
+
 def gate_lock(wait_s: float, owner: str) -> GateLock:
     """Bounded exclusive lock. Never waits forever.
 
     ``SMROS_GATE_LOCK_HELD=1`` means the caller already holds the lock with
     ``flock -o``. Taking it again would deadlock, so this returns a no-op.
+    The fd is not inheritable, which is the Python form of ``flock -o``.
+    One wait is at most 60 seconds. On timeout, reap an idle launcher only
+    when no qemu-system is running, try once more, then raise with a diagnosis.
     """
+    wait_s = clamp_lock_wait(wait_s)
     if os.environ.get("SMROS_GATE_LOCK_HELD") == "1":
         print(
             hb_line("gate-lock", 0, "running", "SMROS_GATE_LOCK_HELD=1; not taking the lock"),
@@ -510,38 +548,50 @@ def gate_lock(wait_s: float, owner: str) -> GateLock:
     started = time.monotonic()
     last_reap = started
     last_note = started - 30
-    while True:
+
+    def try_lock() -> bool:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            now = time.monotonic()
-            if now - last_reap >= 60:
-                reap_stale_gate_lock()
-                last_reap = now
-            if now >= deadline:
-                os.close(fd)
-                raise LockBusy(f"gate lock busy for {owner} after {wait_s:.0f}s")
-            if now - last_note >= 30:
-                holder = ""
-                owner_file = Path("/tmp/smros-gate.owner")
-                if owner_file.is_file():
-                    holder = owner_file.read_text(encoding="utf-8", errors="replace").strip()
-                print(
-                    f"[PTY-LOOP] [gate-lock] lock held ({holder or 'unknown'}), waiting "
-                    f"({now - started:.0f}s/{wait_s:.0f}s)",
-                    flush=True,
-                )
-                last_note = now
-            time.sleep(0.2)
-            continue
-        try:
-            Path("/tmp/smros-gate.owner").write_text(
-                f"pid={os.getpid()} owner={owner} start={time.time()}\n",
-                encoding="utf-8",
+            return False
+        return True
+
+    while True:
+        if try_lock():
+            break
+        now = time.monotonic()
+        if now >= deadline:
+            # Last chance: an idle launcher may be the only holder.
+            reap_stale_gate_lock()
+            if try_lock():
+                break
+            os.close(fd)
+            raise LockBusy(
+                f"gate lock busy for {owner} after {wait_s:.0f}s; {diagnose_gate_lock(path)}"
             )
-        except OSError:
-            pass
-        return GateLock(fd, owner)
+        if now - last_reap >= 60:
+            reap_stale_gate_lock()
+            last_reap = now
+        if now - last_note >= 30:
+            holder = ""
+            owner_file = Path("/tmp/smros-gate.owner")
+            if owner_file.is_file():
+                holder = owner_file.read_text(encoding="utf-8", errors="replace").strip()
+            print(
+                f"[PTY-LOOP] [gate-lock] lock held ({holder or 'unknown'}), waiting "
+                f"({now - started:.0f}s/{wait_s:.0f}s)",
+                flush=True,
+            )
+            last_note = now
+        time.sleep(0.2)
+    try:
+        Path("/tmp/smros-gate.owner").write_text(
+            f"pid={os.getpid()} owner={owner} start={time.time()}\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return GateLock(fd, owner)
 
 
 def write_preamble(path: Path | str, qemu_argv: list[str]) -> None:
