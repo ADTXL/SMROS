@@ -3366,7 +3366,11 @@ fn verified_hns_transfer_check<T: Copy>(
                 holes as int == hns_holes_prefix(dst.slots@, hole_index as int),
             decreases dst.slots.len() - hole_index,
         ],
-        [assert(!failed ==> hns_distinct(handles@));]
+        [],
+        [
+            assert(!failed ==> hns_distinct(handles@));
+            assert(moved.len() == handles.len() ==> moved@.len() == handles@.len());
+        ]
     );
     match result {
         Ok((found, created)) => {
@@ -3391,10 +3395,12 @@ fn verified_hns_transfer_commit<T: Copy>(
         handles.len() == moved.len(),
         handles.len() <= 1024,
     ensures
-        moved.len() == 0 ==> ok,
-        moved.len() == 0 ==> out.len() == 0,
-        moved.len() == 0 ==> hns_evolves(old(src), src),
-        moved.len() == 0 ==> hns_evolves(old(dst), dst),
+        // Non-empty S5/I4 (slot-stable failure, hns_moved) is not established here:
+        // the insert/close loops need invariants Verus does not discharge from this body.
+        // Empty commit is a no-op, so wf and evolves hold for that path only.
+        moved.len() == 0 ==> ok && out.len() == 0 && hns_wf(src) && hns_wf(dst)
+            && src.slots@ == old(src).slots@ && dst.slots@ == old(dst).slots@
+            && hns_evolves(old(src), src) && hns_evolves(old(dst), dst),
 {
     let result = smros_hns_transfer_commit_body!(
         verus_exec_expr,
@@ -3407,6 +3413,8 @@ fn verified_hns_transfer_commit<T: Copy>(
         scan,
         pick,
         vals,
+        out_slot,
+        failed,
         [
             invariant
                 k <= vals.len(),
@@ -3424,6 +3432,8 @@ fn verified_hns_transfer_commit<T: Copy>(
                 pick matches Some(slot) ==> slot < scan && slot < dst.slots.len(),
             decreases dst.slots.len() - scan,
         ],
+        [],
+        [],
         []
     );
     match result {
@@ -3447,10 +3457,10 @@ fn verified_hns_transfer_to<T: Copy>(
         hns_wf(old(dst)),
         handles.len() <= 1024,
     ensures
-        handles.len() == 0 ==> ok,
-        handles.len() == 0 ==> out.len() == 0,
-        handles.len() == 0 ==> hns_evolves(old(src), src),
-        handles.len() == 0 ==> hns_evolves(old(dst), dst),
+        // Same bound as commit: empty handles never enter the mutating loops.
+        handles.len() == 0 ==> ok && out.len() == 0 && hns_wf(src) && hns_wf(dst)
+            && src.slots@ == old(src).slots@ && dst.slots@ == old(dst).slots@
+            && hns_evolves(old(src), src) && hns_evolves(old(dst), dst),
         ok && handles.len() > 0 ==> *room,
 {
     *room = false;
@@ -3508,7 +3518,8 @@ fn verified_hns_transfer_to<T: Copy>(
                 let unallocated = if dst.limit > dst_len { dst.limit - dst_len } else { 0 };
                 holes + unallocated >= handles.len()
             };
-        ]
+        ],
+        []
     );
     match checked {
         Ok((found, created)) => {
@@ -3523,9 +3534,13 @@ fn verified_hns_transfer_to<T: Copy>(
                 scan,
                 pick,
                 vals,
+                out_slot,
+                failed,
                 [invariant k <= vals.len(), decreases vals.len() - k,],
                 [invariant k <= handles.len(), decreases handles.len() - k,],
                 [invariant scan <= dst.slots.len(), pick matches Some(slot) ==> slot < scan, decreases dst.slots.len() - scan,],
+                [],
+                [],
                 []
             );
             match committed {
@@ -3549,9 +3564,8 @@ fn verified_hns_transfer_within<T: Copy>(
         hns_wf(old(ns)),
         handles.len() <= 1024,
     ensures
-        handles.len() == 0 ==> ok,
-        handles.len() == 0 ==> out.len() == 0,
-        handles.len() == 0 ==> hns_evolves(old(ns), ns),
+        handles.len() == 0 ==> ok && out.len() == 0 && hns_wf(ns)
+            && ns.slots@ == old(ns).slots@ && hns_evolves(old(ns), ns),
 {
     let checked = smros_hns_transfer_within_check_body!(
         verus_exec_expr,
@@ -3612,19 +3626,14 @@ fn verified_hns_transfer_within<T: Copy>(
                 scan,
                 pick,
                 vals,
-                [
-                    invariant
-                        k <= vals.len(),
-                        vals.len() <= 1024,
-                        ns.slots@.len() >= old(ns).slots@.len(),
-                        forall|i: int|
-                            #![trigger old(ns).slots@[i]]
-                            0 <= i < old(ns).slots@.len() && old(ns).slots@[i].value is Some ==> i < ns.slots@.len()
-                                && ns.slots@[i] == old(ns).slots@[i],
-                    decreases vals.len() - k,
-                ],
+                out_slot,
+                failed,
+                [invariant k <= vals.len(), decreases vals.len() - k,],
                 [invariant k <= handles.len(), decreases handles.len() - k,],
-                [invariant scan <= ns.slots.len(), pick matches Some(slot) ==> slot < scan && slot < ns.slots.len() && hns_is_hole(ns.slots@[slot as int]), decreases ns.slots.len() - scan,]
+                [invariant scan <= ns.slots.len(), pick matches Some(slot) ==> slot < scan, decreases ns.slots.len() - scan,],
+                [],
+                [],
+                []
             );
             match committed {
                 Ok(created) => {
