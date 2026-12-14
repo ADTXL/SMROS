@@ -92,3 +92,21 @@ fn hns_mutating_ops_ensure_evolves() {
         );
     }
 }
+
+#[test]
+fn handle_namespace_no_bypass_of_wrappers() {
+    let source = repo_file("src/syscall/syscall.rs");
+    let mut rest = source.as_str();
+    let mut seen = 0usize;
+    while let Some(at) = rest.find(".slots") {
+        let after = &rest[at + ".slots".len()..];
+        assert!(
+            after.starts_with('('),
+            "syscall.rs touches .slots directly near {}",
+            &after[..after.len().min(48)]
+        );
+        seen += 1;
+        rest = &after[1..];
+    }
+    assert!(seen > 0, "syscall.rs should use the .slots() reader");
+}
