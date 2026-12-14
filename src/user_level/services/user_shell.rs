@@ -1032,30 +1032,14 @@ fn cmd_test_syscall(ctx: &mut ShellContext, _args: &[&str]) {
     let ppid = crate::syscall::sys_getppid();
     if let Err(err) = ppid {
         write_process_time_fail(
-            ctx,
-            "getppid",
-            Some(err),
-            cpu_at_enter,
-            cpu_now,
-            dispatch,
-            el0,
-            now.tv_sec,
-            now.tv_nsec,
+            ctx, "getppid", Some(err), cpu_at_enter, cpu_now, dispatch, el0, now.tv_sec, now.tv_nsec,
         );
         return;
     }
     let tid = crate::syscall::sys_gettid();
     if let Err(err) = tid {
         write_process_time_fail(
-            ctx,
-            "gettid",
-            Some(err),
-            cpu_at_enter,
-            cpu_now,
-            dispatch,
-            el0,
-            now.tv_sec,
-            now.tv_nsec,
+            ctx, "gettid", Some(err), cpu_at_enter, cpu_now, dispatch, el0, now.tv_sec, now.tv_nsec,
         );
         return;
     }
@@ -1076,29 +1060,13 @@ fn cmd_test_syscall(ctx: &mut ShellContext, _args: &[&str]) {
     }
     if now.tv_sec < 0 {
         write_process_time_fail(
-            ctx,
-            "tv_sec",
-            None,
-            cpu_at_enter,
-            cpu_now,
-            dispatch,
-            el0,
-            now.tv_sec,
-            now.tv_nsec,
+            ctx, "tv_sec", None, cpu_at_enter, cpu_now, dispatch, el0, now.tv_sec, now.tv_nsec,
         );
         return;
     }
     if now.tv_nsec < 0 {
         write_process_time_fail(
-            ctx,
-            "tv_nsec",
-            None,
-            cpu_at_enter,
-            cpu_now,
-            dispatch,
-            el0,
-            now.tv_sec,
-            now.tv_nsec,
+            ctx, "tv_nsec", None, cpu_at_enter, cpu_now, dispatch, el0, now.tv_sec, now.tv_nsec,
         );
         return;
     }
@@ -13689,20 +13657,23 @@ fn cmd_smp_ipistorm(ctx: &mut ShellContext) {
     for cpu in 1..online {
         let before = crate::kernel_lowlevel::interrupt::ipi_recv_count(cpu as usize);
         let rounds = 64u64;
-        for _ in 0..rounds {
-            crate::kernel_lowlevel::interrupt::send_resched_ipi(cpu);
-        }
+        // GICv3 keeps one pending bit per SGI. A tight burst coalesces, so
+        // wait until this CPU has taken the previous IPI before sending again.
         let deadline = crate::kernel_lowlevel::timer::get_nanoseconds().saturating_add(50_000_000);
-        while crate::kernel_lowlevel::interrupt::ipi_recv_count(cpu as usize)
-            < before.saturating_add(rounds)
-            && crate::kernel_lowlevel::timer::get_nanoseconds() < deadline
-        {
-            core::hint::spin_loop();
-        }
-        if crate::kernel_lowlevel::interrupt::ipi_recv_count(cpu as usize)
-            < before.saturating_add(rounds)
-        {
-            ok = false;
+        for n in 0..rounds {
+            crate::kernel_lowlevel::interrupt::send_resched_ipi(cpu);
+            while crate::kernel_lowlevel::interrupt::ipi_recv_count(cpu as usize)
+                < before.saturating_add(n + 1)
+                && crate::kernel_lowlevel::timer::get_nanoseconds() < deadline
+            {
+                core::hint::spin_loop();
+            }
+            if crate::kernel_lowlevel::interrupt::ipi_recv_count(cpu as usize)
+                < before.saturating_add(n + 1)
+            {
+                ok = false;
+                break;
+            }
         }
     }
     smp7_line(ctx, "ipistorm", ok);

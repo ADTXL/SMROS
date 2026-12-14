@@ -401,6 +401,78 @@ def _posix_event_problems(text, diff_paths=None):
     return problems
 
 
+def _commit_prefix7(git_head):
+    """First 7 of the resolved commit, or the original text when rev-parse fails."""
+    original = git_head or ""
+    head = original[: -len("-dirty")] if original.endswith("-dirty") else original
+    if head and head != "missing":
+        full = _git_ok(["rev-parse", "--verify", f"{head}^{{commit}}"])
+        if full and full.strip():
+            return full.strip()[:7]
+    return original[:7]
+
+
+def _blocked_lag_paths(paths, text, git_head):
+    blocked = []
+    for path in paths:
+        if path and not _paths_allow_lag([path], text, git_head):
+            blocked.append(path)
+    return blocked
+
+
+def _format_blocked_paths(blocked):
+    if blocked is None:
+        return "unknown"
+    if not blocked:
+        return "none"
+    shown = blocked[:5]
+    extra = len(blocked) - len(shown)
+    body = ",".join(shown)
+    if extra:
+        body += f",+{extra}"
+    return body
+
+
+def _disallowed_posix_event(text, diff_paths=None):
+    """Event SHA that _posix_event_problems rejects, or None when the log has none."""
+    shas = sorted(set(re.findall(r'"smros_commit":"([0-9a-f]{40})"', text)))
+    git_head = _meta(text, "git_head")
+    if diff_paths is not None:
+        if not shas or not _paths_allow_lag(diff_paths, text, git_head):
+            return shas[0] if shas else None
+        return None
+    for sha in shas:
+        if not _event_commit_allowed(sha, git_head, text):
+            return sha
+    return None
+
+
+def _posix_event_detail(text, diff_paths=None):
+    """One stderr line. The problem token itself stays bare posix-event-commit."""
+    git_head = _meta(text, "git_head")
+    head = git_head[: -len("-dirty")] if git_head.endswith("-dirty") else git_head
+    event_sha = _disallowed_posix_event(text, diff_paths)
+    event7 = event_sha[:7] if event_sha else "none"
+    head7 = _commit_prefix7(git_head)
+    if diff_paths is not None:
+        blocked = _format_blocked_paths(_blocked_lag_paths(diff_paths, text, git_head))
+    elif event_sha is None or not head or head == "missing":
+        blocked = "unknown"
+    else:
+        names = _git_ok(["diff", "--name-only", event_sha, head])
+        if names is None:
+            blocked = "unknown"
+        else:
+            blocked = _format_blocked_paths(
+                _blocked_lag_paths(names.splitlines(), text, head)
+            )
+    return (
+        "posix-event-commit detail: "
+        f"event={event7} head={head7} blocked-paths={blocked} "
+        'fix="make posix-build && make build"'
+    )
+
+
 def _verus_stage_problems(text, summaries, suite=None):
     """A passing campaign must show a finished Verus stage and a PASS summary.
 
@@ -1072,6 +1144,80 @@ def main():
         if "policy-coverage" in covered_problems:
             print(f"cpu0-only rotate was rejected: {covered_problems}", file=sys.stderr)
             return 1
+
+        detail_re = re.compile(
+            r'^posix-event-commit detail: event=[0-9a-f]{7} head=[0-9a-f]{7} '
+            r'blocked-paths=\S+ fix="make posix-build && make build"$'
+        )
+        injected_event = (
+            'SMROS_POSIX_EVENT {"smros_commit":"0123456789abcdef0123456789abcdef01234567"}\n'
+        )
+        injected_sample = (
+            _passing_serial()
+            .replace("git_head=abc", "git_head=head")
+            .replace("smros_commit=abc", "smros_commit=head")
+            + injected_event
+        )
+        _text, launcher_found = summarize(
+            injected_sample,
+            injected_sample.encode(),
+            diff_paths=["scripts/smros-vm-launcher.py"],
+        )
+        launcher_detail = _posix_event_detail(
+            injected_sample, diff_paths=["scripts/smros-vm-launcher.py"]
+        )
+        if "posix-event-commit" not in launcher_found or any(
+            item != "posix-event-commit" and "posix-event-commit" in item
+            for item in launcher_found
+        ):
+            print(f"launcher lag token changed: {launcher_found}", file=sys.stderr)
+            return 1
+        if (
+            'blocked-paths=scripts/smros-vm-launcher.py fix="make posix-build && make build"'
+            not in launcher_detail
+        ):
+            print(f"launcher blocked-paths mismatch: {launcher_detail}", file=sys.stderr)
+            return 1
+        _text, docs_found = summarize(
+            injected_sample,
+            injected_sample.encode(),
+            diff_paths=["docs/NOTIFY_GATE_SLEEP.md"],
+        )
+        if "posix-event-commit" in docs_found:
+            print(f"docs-only lag was rejected: {docs_found}", file=sys.stderr)
+            return 1
+        print(f"injected posix-event detail: {launcher_detail}")
+
+        stale_event = "2e5a0dd0650305f09dd5441127b70e119b9507b6"
+        head_full = (_git_ok(["rev-parse", "HEAD"]) or "").strip()
+        head_short = (_git_ok(["rev-parse", "--short", "HEAD"]) or "").strip()
+        event_ok = _git_ok(["rev-parse", "--verify", stale_event + "^{commit}"])
+        ancestor = _git_ok(["merge-base", "--is-ancestor", stale_event, "HEAD"])
+        if not head_full or not head_short or event_ok is None or ancestor is None:
+            print("skip: posix-event-commit stale-stage history unavailable")
+        else:
+            stale_sample = (
+                _passing_serial()
+                .replace("git_head=abc", f"git_head={head_short}")
+                .replace("smros_commit=abc", f"smros_commit={head_short}")
+                + f'SMROS_POSIX_EVENT {{"smros_commit":"{stale_event}"}}\n'
+            )
+            _text, stale_found = summarize(stale_sample, stale_sample.encode())
+            if "posix-event-commit" not in stale_found or any(
+                item != "posix-event-commit" and "posix-event-commit" in item
+                for item in stale_found
+            ):
+                print(f"stale posix stage token changed: {stale_found}", file=sys.stderr)
+                return 1
+            stale_detail = _posix_event_detail(stale_sample)
+            if detail_re.fullmatch(stale_detail) is None:
+                print(f"stale detail mismatch: {stale_detail}", file=sys.stderr)
+                return 1
+            blocked_field = stale_detail.split("blocked-paths=", 1)[1].split(" fix=", 1)[0]
+            if any(part.startswith("docs/") for part in blocked_field.split(",")):
+                print(f"docs path leaked into blocked-paths: {stale_detail}", file=sys.stderr)
+                return 1
+            print(f"stale posix-event detail: {stale_detail}")
         return 0
     profile_name = _argv_value("--profile")
     iterations_text = _argv_value("--iterations")
@@ -1125,6 +1271,8 @@ def main():
     print(out)
     if problems:
         print("campaign summary rejected: " + ",".join(problems), file=sys.stderr)
+        if "posix-event-commit" in problems:
+            print(_posix_event_detail(text), file=sys.stderr)
         return 1
     return 0
 
