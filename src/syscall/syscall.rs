@@ -9533,6 +9533,11 @@ fn linux_high_resolution_relative_sleep_until(deadline: u64, rem: usize) -> SysR
     if rem != 0 && !linux_sleep_user_range_writable(rem, core::mem::size_of::<LinuxTimespec>()) {
         return Err(SysError::EFAULT);
     }
+    // Same short-circuit as linux_sleep_until. A pending signal must not turn
+    // a kernel-dispatch nanosleep (shell testsc, fuzzsc) into EINTR.
+    if linux_task::kernel_dispatch_active() {
+        return Ok(0);
+    }
 
     let interrupt_state = crate::kernel_lowlevel::cpu::mask_interrupts();
     let pending = match linux_sleep_has_deliverable_pending_signal() {
