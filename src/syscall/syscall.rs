@@ -114,18 +114,44 @@ const LINUX_MAX_PROCESS_FDS: usize = 1024;
 
 #[derive(Clone, Copy)]
 struct ProcessHandleObject {
-    /// Never-reused object identity. Owned objects use `alloc_koid`.
-    /// Adopted endpoints keep `object as u64` so the endpoint id stays the koid.
+    cap: crate::kernel_objects::cap::CapId,
+    owns_object: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ProcessHandleView {
+    cap: crate::kernel_objects::cap::CapId,
     koid: u64,
     object: u32,
     obj_type: ObjectType,
     rights: u32,
     owns_object: bool,
-    cap: crate::kernel_objects::cap::CapId,
 }
 
-fn process_object_id(object: &ProcessHandleObject) -> u32 {
-    object.object
+fn object_type_from_u8(value: u8) -> Option<ObjectType> {
+    if (1..=ObjectType::Hypervisor as u8).contains(&value) {
+        Some(unsafe { core::mem::transmute::<u8, ObjectType>(value) })
+    } else {
+        None
+    }
+}
+
+fn process_handle_view(slot: ProcessHandleObject) -> Option<ProcessHandleView> {
+    let view = crate::kernel_objects::cap::cap_get(slot.cap)?;
+    Some(ProcessHandleView {
+        cap: slot.cap,
+        koid: view.koid,
+        object: view.object,
+        obj_type: object_type_from_u8(view.otype)?,
+        rights: view.rights,
+        owns_object: slot.owns_object,
+    })
+}
+
+fn process_object_id<'a>(
+    arena: &'a crate::kernel_objects::cap::CapArena,
+) -> impl Fn(&ProcessHandleObject) -> u32 + 'a {
+    move |object| arena.object_of(object.cap)
 }
 
 fn close_slot(
@@ -149,27 +175,6 @@ fn release_table_caps(handles: &HandleNamespace<ProcessHandleObject>) {
         }
     }
     crate::kernel_objects::cap::cap_close_many(&ids);
-}
-
-fn note_cap_shadow(pid: usize, object: &ProcessHandleObject) {
-    let mismatched = if object.cap == crate::kernel_objects::cap::CAP_NONE {
-        true
-    } else {
-        match crate::kernel_objects::cap::cap_get(object.cap) {
-            None => true,
-            Some(view) => {
-                view.koid != object.koid
-                    || view.object != object.object
-                    || view.otype != object.obj_type as u8
-                    || view.rights != object.rights
-                    || view.owner != pid as u32
-            }
-        }
-    };
-    if mismatched {
-        crate::kernel_objects::cap::CAP_SHADOW_MISMATCH
-            .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    }
 }
 
 fn clone_handles_for_child(
@@ -2356,10 +2361,9 @@ impl MemorySyscallState {
             .map(|resources| &mut resources.handles)
     }
 
-    fn lookup_process_handle(&self, pid: usize, handle: u32) -> Option<ProcessHandleObject> {
-        let object = self.process_resources(pid)?.handles.lookup(handle).copied()?;
-        note_cap_shadow(pid, &object);
-        Some(object)
+    fn lookup_process_handle(&self, pid: usize, handle: u32) -> Option<ProcessHandleView> {
+        let slot = self.process_resources(pid)?.handles.lookup(handle).copied()?;
+        process_handle_view(slot)
     }
 
     fn insert_owned_process_handle(
@@ -2385,12 +2389,8 @@ impl MemorySyscallState {
         )
         .map_err(|_| HandleNamespaceError::Full)?;
         match handles.insert_encoded(ProcessHandleObject {
-            koid,
-            object,
-            obj_type,
-            rights,
-            owns_object: true,
             cap,
+            owns_object: true,
         }) {
             Ok(handle) => Ok(handle),
             Err(error) => {
@@ -2430,12 +2430,8 @@ impl MemorySyscallState {
                 .map_err(|_| HandleNamespaceError::Full)?
         };
         match handles.insert_encoded(ProcessHandleObject {
-            koid,
-            object,
-            obj_type,
-            rights,
-            owns_object,
             cap,
+            owns_object,
         }) {
             Ok(handle) => Ok(handle),
             Err(error) => {
@@ -2453,11 +2449,13 @@ impl MemorySyscallState {
         rights: u32,
         owns_object: bool,
     ) -> Result<(), HandleNamespaceError> {
-        if self.process_resources(pid).is_some_and(|resources| {
-            resources
-                .handles
-                .find_by_object(object, process_object_id)
-                .is_some()
+        if crate::kernel_objects::cap::with_cap_arena(|arena| {
+            self.process_resources(pid).is_some_and(|resources| {
+                resources
+                    .handles
+                    .find_by_object(object, process_object_id(arena))
+                    .is_some()
+            })
         }) {
             return Ok(());
         }
@@ -2476,12 +2474,8 @@ impl MemorySyscallState {
         )
         .map_err(|_| HandleNamespaceError::Full)?;
         match handles.insert_external(ProcessHandleObject {
-            koid: object as u64,
-            object,
-            obj_type,
-            rights,
-            owns_object,
             cap,
+            owns_object,
         }) {
             Ok(()) => Ok(()),
             Err(error) => {
@@ -2498,10 +2492,12 @@ impl MemorySyscallState {
         obj_type: ObjectType,
         rights: u32,
     ) -> Result<u32, HandleNamespaceError> {
-        if let Some(existing) = self.process_resources(pid).and_then(|resources| {
-            resources
-                .handles
-                .encoded_handle_for_object(object, process_object_id)
+        if let Some(existing) = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            self.process_resources(pid).and_then(|resources| {
+                resources
+                    .handles
+                    .encoded_handle_for_object(object, process_object_id(arena))
+            })
         }) {
             return Ok(existing);
         }
@@ -2520,12 +2516,8 @@ impl MemorySyscallState {
         )
         .map_err(|_| HandleNamespaceError::Full)?;
         match handles.insert_encoded(ProcessHandleObject {
-            koid: object as u64,
-            object,
-            obj_type,
-            rights,
-            owns_object: false,
             cap,
+            owns_object: false,
         }) {
             Ok(handle) => Ok(handle),
             Err(error) => {
@@ -2536,22 +2528,29 @@ impl MemorySyscallState {
     }
 
     fn drop_object_aliases(&mut self, object: u32) {
-        for resources in &mut self.linux_process_resources {
-            let stale = resources
-                .handles
-                .slots()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, slot)| {
-                    let value = slot.value.as_ref()?;
-                    if value.object != object {
-                        return None;
+        let stale = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            let object_of = process_object_id(arena);
+            let mut found = Vec::new();
+            for resources in &self.linux_process_resources {
+                let mut handles = Vec::new();
+                for (index, slot) in resources.handles.slots().iter().enumerate() {
+                    let Some(value) = slot.value.as_ref() else {
+                        continue;
+                    };
+                    if object_of(value) != object {
+                        continue;
                     }
-                    encode_process_handle(index, slot.generation).or(Some(value.object))
-                })
-                .collect::<Vec<_>>();
-            for handle in stale {
-                let _ = close_slot(&mut resources.handles, handle);
+                    let handle = encode_process_handle(index, slot.generation)
+                        .unwrap_or_else(|| object_of(value));
+                    handles.push(handle);
+                }
+                found.push(handles);
+            }
+            found
+        });
+        for (index, handles) in stale.into_iter().enumerate() {
+            for handle in handles {
+                let _ = close_slot(&mut self.linux_process_resources[index].handles, handle);
             }
         }
     }
@@ -2576,22 +2575,24 @@ impl MemorySyscallState {
             .iter()
             .filter(|entry| entry.object_handle == object_handle)
             .count();
-        let processes = self
-            .linux_process_resources
-            .iter()
-            .map(|resources| {
-                resources
-                    .handles
-                    .slots()
-                    .iter()
-                    .filter(|slot| {
-                        slot.value
-                            .as_ref()
-                            .is_some_and(|value| value.object == object_handle)
-                    })
-                    .count()
-            })
-            .sum::<usize>();
+        let processes = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            let object_of = process_object_id(arena);
+            self.linux_process_resources
+                .iter()
+                .map(|resources| {
+                    resources
+                        .handles
+                        .slots()
+                        .iter()
+                        .filter(|slot| {
+                            slot.value
+                                .as_ref()
+                                .is_some_and(|value| object_of(value) == object_handle)
+                        })
+                        .count()
+                })
+                .sum::<usize>()
+        });
         kernel + processes
     }
 
@@ -2763,10 +2764,12 @@ impl MemorySyscallState {
     /// Drop the encoded process slot that `publish_created_handle` installed
     /// for a compatibility object whose fd stores the raw kernel id.
     fn forget_encoded_publish_alias(&mut self, pid: usize, kernel_id: u32) {
-        let encoded = self.process_resources(pid).and_then(|resources| {
-            resources
-                .handles
-                .encoded_handle_for_object(kernel_id, process_object_id)
+        let encoded = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            self.process_resources(pid).and_then(|resources| {
+                resources
+                    .handles
+                    .encoded_handle_for_object(kernel_id, process_object_id(arena))
+            })
         });
         if let Some(encoded) = encoded {
             if encoded != kernel_id {
@@ -2776,11 +2779,13 @@ impl MemorySyscallState {
     }
 
     fn pid_owning_object(&self, object: u32) -> Option<usize> {
-        self.linux_process_resources.iter().find_map(|resources| {
-            resources
-                .handles
-                .find_by_object(object, process_object_id)
-                .map(|_| resources.pid)
+        crate::kernel_objects::cap::with_cap_arena(|arena| {
+            self.linux_process_resources.iter().find_map(|resources| {
+                resources
+                    .handles
+                    .find_by_object(object, process_object_id(arena))
+                    .map(|_| resources.pid)
+            })
         })
     }
 
@@ -2873,9 +2878,7 @@ impl MemorySyscallState {
             if cap == crate::kernel_objects::cap::CAP_NONE {
                 continue;
             }
-            if crate::kernel_objects::cap::cap_set_owner(cap, dest as u32).is_err() {
-                crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.fetch_add(1, Ordering::Relaxed);
-            }
+            let _ = crate::kernel_objects::cap::cap_set_owner(cap, dest as u32);
         }
         Ok(transferred)
     }
@@ -4266,9 +4269,7 @@ impl MemorySyscallState {
             }
         });
         for cap in caps {
-            if crate::kernel_objects::cap::cap_set_owner(cap, pid as u32).is_err() {
-                crate::kernel_objects::cap::CAP_SHADOW_MISMATCH.fetch_add(1, Ordering::Relaxed);
-            }
+            let _ = crate::kernel_objects::cap::cap_set_owner(cap, pid as u32);
         }
     }
 
@@ -4289,15 +4290,31 @@ impl MemorySyscallState {
     }
 
     fn destroy_unshared_owned(&mut self, handles: HandleNamespace<ProcessHandleObject>) {
+        let owned = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            let mut owned = Vec::new();
+            for slot in handles.slots() {
+                let Some(value) = slot.value else {
+                    continue;
+                };
+                if !value.owns_object {
+                    continue;
+                }
+                let Some(view) = arena.get(value.cap) else {
+                    continue;
+                };
+                owned.push((view.object, view.otype));
+            }
+            owned
+        });
         release_table_caps(&handles);
-        for slot in handles.slots() {
-            let Some(value) = slot.value else {
-                continue;
-            };
-            if !value.owns_object || self.object_reference_count(value.object) > 0 {
+        for (object, otype) in owned {
+            if self.object_reference_count(object) > 0 {
                 continue;
             }
-            self.destroy_owned_object(value.object, value.obj_type);
+            let Some(obj_type) = object_type_from_u8(otype) else {
+                continue;
+            };
+            self.destroy_owned_object(object, obj_type);
         }
     }
 
@@ -4726,11 +4743,14 @@ pub(crate) fn el0_resolve_handle(handle: u32) -> Option<u32> {
     if decode_process_handle(handle).is_some() {
         return None;
     }
-    state
-        .process_resources(pid)?
-        .handles
-        .find_by_object(handle, process_object_id)
-        .map(|object| object.object)
+    crate::kernel_objects::cap::with_cap_arena(|arena| {
+        state.process_resources(pid).and_then(|resources| {
+            resources
+                .handles
+                .find_by_object(handle, process_object_id(arena))
+                .map(|value| arena.object_of(value.cap))
+        })
+    })
 }
 
 pub(crate) fn publish_created_handle(handle: u32, obj_type: ObjectType) -> ZxResult<u32> {
@@ -5279,8 +5299,8 @@ pub fn security_finish_clock_probe() {
     }
 }
 
-pub(crate) fn security_probe_cap_shadow() -> Option<bool> {
-    use crate::kernel_objects::cap::{cap_audit, CAP_SHADOW_MISMATCH};
+pub(crate) fn security_probe_cap_slot() -> Option<bool> {
+    use crate::kernel_objects::cap::cap_audit;
     const PID_A: usize = 0x00c0_f1e1;
     const PID_B: usize = 0x00c0_f1f2;
     let state = memory_state();
@@ -5289,7 +5309,6 @@ pub(crate) fn security_probe_cap_shadow() -> Option<bool> {
     }
     let _ = state.process_resources_mut(PID_A);
     let _ = state.process_resources_mut(PID_B);
-    let before_mismatch = CAP_SHADOW_MISMATCH.load(Ordering::Relaxed);
     let before = cap_audit().ok()?;
     let before_used = before.live + before.zombie + before.revoked;
     let rights = default_rights_for_object(ObjectType::Vmo);
@@ -5332,20 +5351,23 @@ pub(crate) fn security_probe_cap_shadow() -> Option<bool> {
             .ok()?;
         let peer_object = state.lookup_process_handle(PID_B, peer)?.object;
         state.move_user_handles(PID_A, peer_object, &[replaced]).ok()?;
-        let encoded = state.process_resources(PID_B).and_then(|resources| {
-            resources
-                .handles
-                .slots()
-                .iter()
-                .enumerate()
-                .find_map(|(index, slot)| {
-                    let value = slot.value.as_ref()?;
-                    if value.obj_type == ObjectType::Vmo {
-                        encode_process_handle(index, slot.generation)
-                    } else {
-                        None
-                    }
-                })
+        let encoded = crate::kernel_objects::cap::with_cap_arena(|arena| {
+            state.process_resources(PID_B).and_then(|resources| {
+                resources
+                    .handles
+                    .slots()
+                    .iter()
+                    .enumerate()
+                    .find_map(|(index, slot)| {
+                        let value = slot.value.as_ref()?;
+                        let view = arena.get(value.cap)?;
+                        if view.otype == ObjectType::Vmo as u8 {
+                            encode_process_handle(index, slot.generation)
+                        } else {
+                            None
+                        }
+                    })
+            })
         })?;
         state.lookup_process_handle(PID_B, encoded)?;
         if !state.forget_process_handle(PID_B, encoded) {
@@ -5362,9 +5384,8 @@ pub(crate) fn security_probe_cap_shadow() -> Option<bool> {
         .linux_process_resources
         .retain(|resources| resources.pid != PID_A && resources.pid != PID_B);
     let after = cap_audit().ok()?;
-    let mismatch = CAP_SHADOW_MISMATCH.load(Ordering::Relaxed) == before_mismatch;
     outcome?;
-    Some(mismatch && after.live + after.zombie + after.revoked == before_used)
+    Some(after.live + after.zombie + after.revoked == before_used)
 }
 
 pub(crate) fn security_probe_cap_fork_owner() -> Option<bool> {
@@ -8683,10 +8704,12 @@ fn close_linux_fd_for_current_process(fd: usize) -> bool {
         // differs, is removed after the object close so find_by_object
         // still works for that close.
         let encoded_alias = owner.and_then(|pid| {
-            memory_state().process_resources(pid).and_then(|resources| {
-                resources
-                    .handles
-                    .encoded_handle_for_object(handle, process_object_id)
+            crate::kernel_objects::cap::with_cap_arena(|arena| {
+                memory_state().process_resources(pid).and_then(|resources| {
+                    resources
+                        .handles
+                        .encoded_handle_for_object(handle, process_object_id(arena))
+                })
             })
         });
         let _ = sys_handle_close(handle);

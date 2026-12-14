@@ -45,7 +45,11 @@ pub fn object_key_for_koid(koid: u64) -> u32 {
 }
 
 static CAP_ARENA: CapLock<CapArena> = CapLock::new(CapArena::new(CAP_ARENA_LIMIT));
-pub static CAP_SHADOW_MISMATCH: AtomicU64 = AtomicU64::new(0);
+
+pub fn with_cap_arena<R>(f: impl FnOnce(&CapArena) -> R) -> R {
+    let guard = CAP_ARENA.lock();
+    f(&guard)
+}
 
 pub fn cap_mint_root(
     koid: u64,

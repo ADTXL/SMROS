@@ -17199,6 +17199,19 @@ mod cap_arena {
     }
 
     #[test]
+    fn object_of_follows_the_generation() {
+        let mut arena = CapArena::new(4);
+        let id = arena.mint_root(9, 3, 2, 0b111, 8).unwrap();
+        assert_eq!(arena.object_of(id), 3);
+        arena.close(id).unwrap();
+        assert_eq!(arena.object_of(id), u32::MAX);
+        let reused = arena.mint_root(4, 5, 1, 0b111, 8).unwrap();
+        assert_ne!(reused, id);
+        assert_eq!(arena.object_of(id), u32::MAX);
+        assert_eq!(arena.object_of(reused), 5);
+    }
+
+    #[test]
     fn fork_handle_cap_derive_failure_restores_the_arena() {
         let mut arena = CapArena::new(64);
         let root = arena.mint_root(1, 10, 1, 0b111, 7).unwrap();
