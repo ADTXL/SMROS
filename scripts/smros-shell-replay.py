@@ -302,8 +302,10 @@ def run_case(case: dict, smp: int, opts: dict, started: float) -> int:
     env["QEMU_SMP"] = str(smp)
     env["SMROS_SYNC_HOST_SHARED"] = "0"
     if not opts["run_cmd"]:
+        # FXFS_DISK is a makefile `=` assignment, so the environment does not
+        # override it. Pass it on the command line or every run shares smros-fxfs.img.
         env["FXFS_DISK"] = str(disk)
-        argv = ["make", "run"]
+        argv = ["make", "run", f"FXFS_DISK={disk}", f"QEMU_SMP={smp}"]
     else:
         argv = list(opts["run_cmd"])
     child = common.PtyChild(argv, env, str(ROOT), str(run / "transcript.raw"))
@@ -624,10 +626,20 @@ def _finish(
     text = serial_path.read_text(encoding="utf-8", errors="replace")
     command = ""
     parsed = None
-    for step in case.get("steps", []):
-        if step.get("send", "").startswith("hermes test-all"):
-            command = step["send"]
-            parsed = common.parse_hermes_command(command)
+    # A rejected `hermes test-all` (usage / denied) is not a campaign. The
+    # parser still accepts `posixtest=skip`, so key off the guest result line
+    # that only a started campaign prints. Otherwise the whole boot is graded
+    # and the rejection invents missing-posixtest-final and friends.
+    if common.RESULT_RE.search(text):
+        for step in case.get("steps", []):
+            send = step.get("send", "")
+            if not send.startswith("hermes test-all"):
+                continue
+            candidate = common.parse_hermes_command(send)
+            if candidate is None:
+                continue
+            command = send
+            parsed = candidate
     grade_mode = _grade_mode(opts, case, parsed)
     post_path = None
     guest = common.RESULT_RE.search(text)

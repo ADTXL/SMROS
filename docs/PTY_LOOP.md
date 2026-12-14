@@ -58,4 +58,10 @@ SMROS_LOOP_FIX=0 bash scripts/sop-loop.sh --mode assist --stage session:latest
 
 ## 标定结果
 
-（M2 真 QEMU 标定后填写：smoke smp2/smp4 耗时、pre-SOP 是否出现 `op=reboot`、advisory 拒收码、已知抖动。）
+2026-12-14，分支 `wi/WI-PTY-20261213/M2`，HEAD `0fbc9e3`。
+
+- `--suite fast`（smp4）在最终代码上通过：`basic-state`、`sectest-sched`、`hermes-guard`。`sched set rr` 的实际输出是 `scheduler policy set to round-robin`（`SchedulePolicy::as_str`），用例已按这个格式改，没有删失败检测。
+- 录制器真跑通过：提示符出现后敲 `echo hi`、`sched status`，Ctrl-A X 退出，`--to-case` 再回放为绿。
+- `hermes test-all smoke` 在 smp2 和 smp4 都没有跑完。客人停在 POSIX `pthread_rwlock_rdlock`（smp2 最后一条是 `2-3.c`，smp4 最后一条是 `2-2.c`），约 600 秒没有新输出，回放按停滞退出 4。`real_gate` 把这归为内核类并熔断，证据在 `target/pty-runs/20261214-101713-223591-smp2-hermes-smoke-smp2/bundle` 和 `target/pty-runs/20261214-102834-796561-smp4-hermes-smoke-smp4/bundle`。没有改用例去掩盖。因此没有真 PASS 日志，`ADVISORY_OK` 保持初值，没有固化新码。
+- pre-SOP 没有跑。`scripts/hermes-hostcheck.sh` 是 `sh`，里面的 `SECONDS` 在 dash 下直接失败；本机当时还有别人的 `qemu-system`。这条命令会进入同一套 POSIX，不再另起一个 QEMU。
+- 已知抖动：没有观察到可重跑就消失的拒收码。两次 smoke 都停在同一组读写锁用例。

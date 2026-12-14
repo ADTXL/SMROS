@@ -10,6 +10,6 @@
     {"send": "sectest list", "expect": ["sectest cases:", "el0-read-kernel-ram"]},
     {"send": "sectest undef", "timeout": 300, "expect": ["SECTEST SUMMARY pass=\\d+ fail=0"]},
     {"send": "sched status", "expect": ["^scheduler policy: edf"]},
-    {"send": "sched set rr", "expect": ["^scheduler policy set to rr$"]}
+    {"send": "sched set rr", "expect": ["^scheduler policy set to round-robin$"]}
   ]
 }

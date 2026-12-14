@@ -272,6 +272,12 @@ def record(argv: list[str]) -> int:
                 data = child.read_some(0)
                 if data:
                     last_output = time.monotonic()
+                    # The guest PTY is private. Mirror it so a controlling
+                    # terminal (or the real-recorder test) can see the prompt.
+                    try:
+                        os.write(sys.stdout.fileno(), data)
+                    except OSError:
+                        pass
             text = child.window_text()
             new_banners = len(common.BANNER_RE.findall(text))
             while banners < new_banners:

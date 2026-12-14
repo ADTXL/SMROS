@@ -11,7 +11,7 @@ import tty
 
 CWD = "/"
 HISTORY: list[str] = []
-POLICY = "rr"
+POLICY = "round-robin"
 MODE = os.environ.get("FAKE_MODE", "pass")
 SPEED = float(os.environ.get("FAKE_SPEED", "0"))
 
@@ -64,7 +64,9 @@ def handle(line: str) -> bool:
     elif line == "sched status":
         emit(f"scheduler policy: {POLICY}\nactive threads: 1\n")
     elif line.startswith("sched set "):
-        POLICY = line.split()[-1]
+        # Match SchedulePolicy::as_str: the shell accepts "rr" but prints "round-robin".
+        requested = line.split()[-1].lower()
+        POLICY = "round-robin" if requested in {"rr", "round-robin"} else requested
         emit(f"scheduler policy set to {POLICY}\n")
     elif line == "hermes exec kill":
         emit("Hermes denied forbidden command: kill\n")
