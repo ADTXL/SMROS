@@ -837,7 +837,7 @@ def _within_close_before_insert(text):
     start = text.find(start_tok)
     if start < 0:
         return None, None
-    end = text.find("            if failed {", start)
+    end = text.find("            if $failed {", start)
     if end < 0:
         return None, None
     chunk = text[start:end]
