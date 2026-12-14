@@ -291,7 +291,7 @@ struct Tally {
 /// Probes in `cases()`. `sectest all` also runs heap-fork, elf-memsz,
 /// vmo-physical-guard, process-memory-guard, resource-create-guard, and
 /// bti-pin-guard.
-pub const LISTED_CASE_COUNT: usize = 97;
+pub const LISTED_CASE_COUNT: usize = 98;
 pub const SECTEST_ALL_CASE_COUNT: usize = LISTED_CASE_COUNT + 6;
 
 static COVERED_LO: AtomicU64 = AtomicU64::new(0);
@@ -1410,6 +1410,8 @@ enum Judge {
     /// 200ms. One late sample at or under 300ms may be retried once. A second
     /// late, a sample over 300ms, or an early wake fails without a retry.
     NotifyGateSleep,
+    /// Mint, derive, replace, transfer, and close keep the arena shadow aligned.
+    CapShadowConsistency,
 }
 
 macro_rules! syscall_case {
@@ -2010,6 +2012,17 @@ fn cases() -> [Case; LISTED_CASE_COUNT] {
             a2: 0,
             judge: Judge::ChannelWritePrecheck,
         },
+        Case {
+            id: "cap-shadow-consistency",
+            op: 0,
+            target: 0,
+            value: 0,
+            sysno: 0,
+            a0: 0,
+            a1: 0,
+            a2: 0,
+            judge: Judge::CapShadowConsistency,
+        },
     ]
 }
 
@@ -2039,6 +2052,7 @@ fn execute(case: Case) -> FinishedCase {
         Judge::HandleGenWrap => judge_handle_gen_wrap(),
         Judge::ChannelTransferDup => judge_channel_transfer_dup(),
         Judge::ChannelWritePrecheck => judge_channel_write_precheck(),
+        Judge::CapShadowConsistency => judge_cap_shadow_consistency(),
         Judge::Trap
         | Judge::Syscall(_)
         | Judge::OtherProcess
@@ -2196,7 +2210,8 @@ fn judge(case: Case) -> FinishedCase {
         Judge::VmoKoidCollision
         | Judge::HandleGenWrap
         | Judge::ChannelTransferDup
-        | Judge::ChannelWritePrecheck => finished(Verdict::Fail, "wrong-path"),
+        | Judge::ChannelWritePrecheck
+        | Judge::CapShadowConsistency => finished(Verdict::Fail, "wrong-path"),
     }
 }
 
@@ -2372,6 +2387,14 @@ fn judge_channel_transfer_dup() -> FinishedCase {
             finished(Verdict::Pass, "rejected-intact")
         }
         Some(_) => finished(Verdict::Fail, "t1-reproduced"),
+        None => finished(Verdict::Fail, "probe-error"),
+    }
+}
+
+fn judge_cap_shadow_consistency() -> FinishedCase {
+    match crate::syscall::security_probe_cap_shadow() {
+        Some(true) => finished(Verdict::Pass, "shadow-consistent"),
+        Some(false) => finished(Verdict::Fail, "shadow-mismatch"),
         None => finished(Verdict::Fail, "probe-error"),
     }
 }

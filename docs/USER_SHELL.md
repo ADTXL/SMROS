@@ -77,6 +77,7 @@ The shell currently registers these commands:
 - `sched`
 - `ipi`
 - `smp`
+- `cap`
 - `sigstress`
 - `vm`
 - `loglevel`

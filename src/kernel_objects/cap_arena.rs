@@ -341,6 +341,7 @@ impl CapArena {
         if self.nodes.len() >= self.limit || self.nodes.len() >= u32::MAX as usize {
             return Err(CapError::NoMemory);
         }
+        self.nodes.try_reserve(1).map_err(|_| CapError::NoMemory)?;
         let index = self.nodes.len() as u32;
         self.nodes.push(CapNode::blank(1));
         Ok(index)
