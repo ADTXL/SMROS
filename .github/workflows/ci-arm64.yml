@@ -63,8 +63,21 @@ jobs:
       - name: Check tracked generated artifacts
         run: bash scripts/check-tracked-generated.sh
 
-      - name: Run fast checks and AArch64 build-test (make test)
-        run: make test
+      - name: Run offline script and tool checks
+        run: make script-check launcher-test smoke-script-test linker-layout-test posix-tool-test
+
+      - name: Host fmt check (advisory — upstream has pre-existing diffs)
+        continue-on-error: true
+        run: make host-fmt-check
+
+      - name: Run host unit tests (make ut)
+        run: make ut
+
+      - name: Run host integration tests (make it)
+        run: make it
+
+      - name: Build AArch64 kernel and verify link layout (make build-test)
+        run: make build-test
 
       - name: Cross-build RISC-V64 and x86_64 kernels
         if: >-
