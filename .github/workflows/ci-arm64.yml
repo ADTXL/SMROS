@@ -1,0 +1,154 @@
+# Self-hosted ARM64 CI/CD workflow for this fork (osaka-arm).
+# Kept separate from upstream .github/workflows/ci.yml to minimize merge conflicts.
+# Security: this repository is public — never trigger self-hosted jobs on pull_request.
+name: CI-ARM64
+
+on:
+  push:
+    branches:
+      - master
+      - dev
+    tags:
+      - "v*"
+  schedule:
+    # Staggered from upstream ci.yml (07:17 UTC).
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      run_skt:
+        description: "Run QEMU boot smoke test (make skt)"
+        type: boolean
+        default: true
+      run_cross_build:
+        description: "Build riscv64 and x86_64 kernels"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-arm64
+  cancel-in-progress: false
+
+env:
+  SMROS_BUILD_JOBS: "2"
+  CARGO_HOME: /home/ubuntu/.cargo
+  RUSTUP_HOME: /home/ubuntu/.rustup
+
+jobs:
+  arm64-ci:
+    name: ARM64 build, test & SKT
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, Linux, ARM64, osaka-arm]
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository (preserve target cache)
+        uses: actions/checkout@v4
+        with:
+          clean: false
+
+      - name: Clean worktree except target cache
+        run: |
+          git reset --hard HEAD
+          git clean -fdx -e target/
+
+      - name: Verify toolchain
+        run: |
+          rustup show
+          rustc --version
+          cargo --version
+          qemu-system-aarch64 --version | head -n1
+
+      - name: Check tracked generated artifacts
+        run: bash scripts/check-tracked-generated.sh
+
+      - name: Run fast checks and AArch64 build-test (make test)
+        run: make test
+
+      - name: Cross-build RISC-V64 and x86_64 kernels
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.run_cross_build
+        run: |
+          make build ARCH=riscv64gc-unknown-none-elf
+          make build ARCH=x86_64-unknown-none
+
+      - name: QEMU boot smoke test (make skt)
+        id: skt
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.run_skt
+        run: |
+          rm -rf target/ci
+          mkdir -p target/ci
+          make skt \
+            SMROS_HERMES_ISOLATED=1 \
+            FXFS_DISK=target/ci/skt-fxfs.img \
+            SMROS_ST_LOG=target/ci/skt.log \
+            SMOKE_QEMU_SMP=2 \
+            SMROS_ST_TIMEOUT=300
+
+      - name: Upload SKT serial log
+        if: always() && steps.skt.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skt-log-${{ github.sha }}
+          path: target/ci/skt.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Package release artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          rm -rf target/ci/release
+          mkdir -p target/ci/release
+          cp kernel8.img target/ci/release/kernel8.img
+          cp target/aarch64-unknown-none/release/smros target/ci/release/smros-aarch64.elf
+          if [ -f target/riscv64gc-unknown-none-elf/release/smros ]; then
+            cp target/riscv64gc-unknown-none-elf/release/smros target/ci/release/smros-riscv64.elf
+          fi
+          if [ -f target/x86_64-unknown-none/release/smros ]; then
+            cp target/x86_64-unknown-none/release/smros target/ci/release/smros-x86_64.elf
+          fi
+          if [ -f target/ci/skt.log ]; then
+            cp target/ci/skt.log target/ci/release/skt.log
+          fi
+          (cd target/ci/release && sha256sum * > SHA256SUMS)
+
+      - name: Upload release bundle artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: smros-release-${{ github.ref_name }}
+          path: target/ci/release/*
+          retention-days: 30
+
+      - name: Clean temporary FxFS disk image
+        if: always()
+        run: rm -f target/ci/skt-fxfs.img
+
+      - name: Verify worktree is clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  release:
+    name: Publish GitHub Release
+    needs: arm64-ci
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: smros-release-${{ github.ref_name }}
+          path: release-bundle
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-bundle/*
+          generate_release_notes: true
