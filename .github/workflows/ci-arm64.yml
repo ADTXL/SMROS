@@ -76,8 +76,7 @@ jobs:
         continue-on-error: true
         run: make host-fmt-check
 
-      - name: Host unit tests (advisory — upstream cfg(not(target_arch = "aarch64")) breaks native arm64 host)
-        continue-on-error: true
+      - name: Host unit tests (make ut)
         run: make ut
 
       - name: Host integration tests (advisory — native arm64 cfg + upstream hns_contracts)

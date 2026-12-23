@@ -201,10 +201,10 @@ pub(crate) enum LinuxForkFailurePoint {
     PrivatePage,
     PrivatePageAllocation,
     PrivatePageCopy,
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     #[cfg_attr(target_os = "none", allow(dead_code))]
     PrivatePageMap,
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     #[cfg_attr(target_os = "none", allow(dead_code))]
     SharedPageMap,
     Memory,

@@ -524,7 +524,7 @@ pub(crate) trait LinuxForkPageOps {
     ) -> Result<(), Self::Error>;
     fn acquire_shared(&mut self, parent: Self::Page) -> Result<Self::Page, Self::Error>;
     fn release_page(&mut self, page: Self::Page);
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     #[cfg_attr(target_arch = "riscv64", allow(dead_code))]
     fn map_page(
         &mut self,
@@ -532,7 +532,7 @@ pub(crate) trait LinuxForkPageOps {
         page: Self::Page,
         prot: usize,
     ) -> Result<(), Self::Error>;
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     #[cfg_attr(target_arch = "riscv64", allow(dead_code))]
     fn unmap_page(&mut self, address: usize);
 }
@@ -614,7 +614,7 @@ pub(crate) fn clone_linux_fork_pages<O: LinuxForkPageOps>(
     Ok(child_pages)
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
 #[cfg_attr(target_arch = "riscv64", allow(dead_code))]
 pub(crate) fn map_linux_fork_pages<O: LinuxForkPageOps>(
     ops: &mut O,
@@ -627,7 +627,7 @@ pub(crate) fn map_linux_fork_pages<O: LinuxForkPageOps>(
     map_linux_fork_pages_with_protection(ops, address, page_size, pages, |_| prot, should_fail)
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
 #[cfg_attr(target_arch = "riscv64", allow(dead_code))]
 pub(crate) fn map_linux_fork_pages_with_protection<O: LinuxForkPageOps>(
     ops: &mut O,

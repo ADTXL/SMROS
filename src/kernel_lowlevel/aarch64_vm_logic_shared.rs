@@ -148,7 +148,7 @@ pub(crate) trait Aarch64AddressSpaceBackend {
     fn copy_to_physical(&self, physical: usize, bytes: &[u8]) -> bool;
     fn copy_from_physical(&self, physical: usize, out: &mut [u8]) -> bool;
 
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     fn copy_table_from(&mut self, source: &Self, source_pfn: u64, destination_pfn: u64) -> bool {
         for index in 0..AARCH64_TABLE_ENTRIES {
             let Some(descriptor) = source.read_table_entry(source_pfn, index) else {
@@ -778,7 +778,7 @@ impl<B: Aarch64AddressSpaceBackend> Aarch64AddressSpaceCore<B> {
     /// Kernel mappings are immutable after boot, so each fork can copy the small
     /// page-table hierarchy that describes them instead of rebuilding every RAM
     /// block descriptor from the physical-memory range.
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     pub(crate) fn clone_kernel_mappings_from(
         &mut self,
         source: &Self,
@@ -790,7 +790,7 @@ impl<B: Aarch64AddressSpaceBackend> Aarch64AddressSpaceCore<B> {
     ///
     /// Fork uses this path so the child gets an independent set of table pages
     /// without walking and rewriting every mapped user page individually.
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     pub(crate) fn clone_mappings_from(
         &mut self,
         source: &Self,
@@ -979,7 +979,7 @@ impl<B: Aarch64AddressSpaceBackend> Aarch64AddressSpaceCore<B> {
         }
     }
 
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     fn clone_mappings_from_mode(
         &mut self,
         source: &Self,
@@ -1023,7 +1023,7 @@ impl<B: Aarch64AddressSpaceBackend> Aarch64AddressSpaceCore<B> {
         Ok(())
     }
 
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_os = "none", target_arch = "aarch64")))]
     fn clone_table_from(
         &mut self,
         source: &Self,
