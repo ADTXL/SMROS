@@ -1,0 +1,84 @@
+# CI-ARM64 与自托管 Runner 说明
+
+本 fork 使用独立的 [`.github/workflows/ci-arm64.yml`](../../.github/workflows/ci-arm64.yml) 执行 CI/CD，不修改上游 `.github/workflows/ci.yml`（后者在 fork 中保持 `disabled_fork` 状态），以最小化与上游的合并冲突。
+
+## 触发条件与安全边界
+
+| 事件 | 是否触发 | 说明 |
+| :--- | :--- | :--- |
+| `push` 到 `master` / `dev` | 是 | 日常主干验证 |
+| `push` 到 tag `v*` | 是 | 额外打包发布产物并触发 `release` job |
+| `schedule` (`17 19 * * *` UTC) | 是 | 每日巡检（与上游 `07:17 UTC` 错峰） |
+| `workflow_dispatch` | 是 | 支持手动开关 `run_skt` / `run_cross_build` / `run_verus`（默认均为 `true`） |
+| `pull_request` | **否** | 本仓库为 public，`arm64-ci` 显式限制 `github.event_name != 'pull_request'`，**严禁**让 PR 在 self-hosted runner 上执行代码 |
+
+## 流水线拓扑
+
+```mermaid
+flowchart LR
+    E["push(master/dev/v*) / schedule / workflow_dispatch"] --> A["arm64-ci (osaka-arm ARM64)"]
+    E --> V["verus (ubuntu-24.04 x86_64)"]
+    A --> SKT["Upload skt-log-<sha> (14 天)"]
+    A --> REL["release (仅 refs/tags/v*, ubuntu-24.04)"]
+    REL --> GH["GitHub Release + SHA256SUMS"]
+```
+
+### 关键隔离设计
+
+- `env`（`SMROS_BUILD_JOBS=2`、`CARGO_HOME=/home/ubuntu/.cargo`、`RUSTUP_HOME=/home/ubuntu/.rustup`）与 `concurrency`（`group: ci-arm64`, `cancel-in-progress: false`）均下沉到 `arm64-ci` job 级，避免污染 `ubuntu-24.04` 上的 `verus` job。
+- `verus` 使用独立并发组 `ci-verus-${{ github.ref }}`（`cancel-in-progress: true`），不会阻塞 `osaka-arm` 的快速构建与 SKT 验证。
+- `release` 只 `needs: arm64-ci`，不等待约 13 分钟的 `verus`。
+
+## `osaka-arm` Runner 环境
+
+| 项目 | 当前值 |
+| :--- | :--- |
+| Runner 名称 / ID | `osaka-arm` / `2` |
+| Labels | `self-hosted`, `Linux`, `ARM64`, `osaka-arm` |
+| 运行用户 | `ubuntu`（未建隔离用户，未加资源配额） |
+| 工作目录 | `/home/ubuntu/actions-runner/_work/SMROS/SMROS` |
+| 增量缓存 | `checkout` 设 `clean: false`，清理时执行 `git clean -fdx -e target/`，保留 `target/`（约 `1.6G`） |
+| 工具链 | `rust-toolchain.toml` 锁定的 `nightly-2026-03-27-aarch64-unknown-linux-gnu`（`rustc 1.96.0-nightly`）及三架构 bare-metal target + `qemu-system-{arm,misc,x86_64}` |
+| 并行度 | `SMROS_BUILD_JOBS=2` |
+
+## 步骤与门禁分级
+
+### `arm64-ci`（`osaka-arm`，超时 60 分钟）
+
+| 步骤 | 命令 | 级别 | 备注 |
+| :--- | :--- | :--- | :--- |
+| Clean worktree | `git reset --hard HEAD && git clean -fdx -e target/` | 阻断 | 仅保留 `target/` 增量缓存 |
+| Verify toolchain | `rustup show && rustc/cargo/qemu-system-aarch64 --version` | 阻断 | 环境自检 |
+| Tracked generated | `bash scripts/check-tracked-generated.sh` | 阻断 | 防止生成物误入库 |
+| Offline checks | `make script-check launcher-test smoke-script-test linker-layout-test` | 阻断 | 脚本与链接布局检查 |
+| POSIX host-tool tests | `make posix-tool-test` | `advisory` | 见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md)（`sleep@GLIBC_2.17`） |
+| Host fmt check | `make host-fmt-check` | `advisory` | 上游存在既有格式差异 |
+| Host unit tests | `make ut` | **阻断** | 已通过 3 个 `*_shared.rs` 的 `#[cfg]` 修复转正 |
+| Host integration tests | `make it` | `advisory` | 上游存在 `hns_contracts` 失败，见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md) |
+| Build & link layout | `make build-test` | **阻断** | AArch64 内核构建 + 链接布局检查 |
+| Cross-build | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | `advisory` | 上游 `55adfee` 基线存在跨架构编译错误 |
+| QEMU smoke test | `make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=2 SMROS_ST_TIMEOUT=300` | **阻断** | 上传 `skt-log-<sha>`（保留 14 天），结束时清理 `target/ci/skt-fxfs.img` |
+| Verify clean worktree | `test -z "$(git status --porcelain)"` | 阻断 | 确保构建不污染跟踪文件 |
+
+### `verus`（`ubuntu-24.04`，超时 360 分钟）
+
+- 按 `rust-toolchain.toml` 将默认 toolchain 切到 pinned nightly。
+- 执行 `make verus`（包含所有已接入 harness、覆盖率审计、`scripts/audit-verus-mutation.py` 与 campaign-summary 自检）。
+- Verus 自身版本锁定在 `verification/verus-toolchain.env`。
+
+### `release`（`ubuntu-24.04`，仅 `refs/tags/v*`）
+
+- 打包 `kernel8.img`、`smros-aarch64.elf`（若存在则含 `riscv64`/`x86_64` ELF 与 `skt.log`）及 `SHA256SUMS`，上传 30 天 artifact 并创建 GitHub Release。
+
+## 最近一次全绿参考
+
+- Commit `6f7f35e` → Run [`51211350142`](https://github.com/ADTXL/SMROS/actions/runs/51211350142)（`conclusion: success`）
+  - `ARM64 build, test & SKT`：`3m26s`（`00:44:59Z` → `00:48:25Z`）
+  - `Verus and mutation gate`：`13m08s`（`00:45:14Z` → `00:58:22Z`）
+  - `Publish GitHub Release`：`skipped`（非 tag push）
+
+## 常见排障
+
+1. **Runner 离线**：在 OCI 主机（`161.33.44.104`）执行 `sudo /home/ubuntu/actions-runner/svc.sh status` 查看服务状态。
+2. **`make ut` 编译报 `E0407`（缺 `map_page` / `unmap_page`）**：检查是否在上游同步冲突中把 3 个 `*_shared.rs` 的 `#[cfg(not(all(target_os = "none", target_arch = "aarch64")))]` 回退成了 `#[cfg(not(target_arch = "aarch64"))]`。
+3. **磁盘检查**：`target/` 保留了增量缓存，若体积异常增长，可手动清理旧 `target/ci/` 或重建 `target/`。
