@@ -10,13 +10,13 @@
 | `push` 到 tag `v*` | 是 | 额外打包发布产物并触发 `release` job |
 | `schedule` (`17 19 * * *` UTC) | 是 | 每日巡检（与上游 `07:17 UTC` 错峰） |
 | `workflow_dispatch` | 是 | 支持手动开关 `run_skt` / `run_cross_build` / `run_verus`（默认均为 `true`） |
-| `pull_request` | **否** | 本仓库为 public，`arm64-ci` 显式限制 `github.event_name != 'pull_request'`，**严禁**让 PR 在 self-hosted runner 上执行代码 |
+| `pull_request`（同仓库分支 → `master`/`dev`） | **是** | 仅允许 `head.repo.full_name == github.repository` 的同仓库分支 PR 触发预检，且仓库已开启 `approval_policy = all_external_contributors`；外部 fork PR **不会**自动在 `osaka-arm` 上执行 |
 
 ## 流水线拓扑
 
 ```mermaid
 flowchart LR
-    E["push(master/dev/v*) / schedule / workflow_dispatch"] --> A["arm64-ci (osaka-arm ARM64)"]
+    E["push(master/dev/v*) / same-repo PR / schedule / workflow_dispatch"] --> A["arm64-ci (osaka-arm ARM64)"]
     E --> V["verus (ubuntu-24.04 x86_64)"]
     A --> SKT["Upload skt-log-<sha> (14 天)"]
     A --> REL["release (仅 refs/tags/v*, ubuntu-24.04)"]

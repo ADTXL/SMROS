@@ -32,9 +32,9 @@ flowchart TD
     CF -->|"有"| RES{"冲突是否清晰无歧义?"}
     RES -->|"是"| DPR["最小解法修复并创建 Draft PR"]
     RES -->|"否"| AB["git merge --abort，汇报冲突与建议"]
-    PR --> H["人工审阅 & Merge"]
-    DPR --> H
-    H --> CI["触发 CI-ARM64 (osaka-arm)"]
+    PR --> CI["同仓库 PR 触发 CI-ARM64 预检 (osaka-arm)"]
+    DPR --> CI
+    CI --> H["人工审阅 & Merge (绿灯后再合)"]
 ```
 
 ## 宿主机定时任务配置
@@ -51,7 +51,7 @@ flowchart TD
 ## 冲突处理与安全红线
 
 1. **禁止直推 `origin/master`**：定时任务绝不向 `master` 执行 `push`、`rebase`、`force-push` 或自动合并 PR。
-2. **不在 CI 前执行上游未审阅代码**：同步任务不在 `osaka-arm`（`161.33.44.104`）或本机运行上游新拉取的 Makefile / 构建脚本；只有人工审阅合并 PR 到 `master` 后，才会触发 `CI-ARM64`。
+2. **PR 预检边界**：同仓库 `sync/upstream-*` PR 会触发 `osaka-arm`（`161.33.44.104`）预检上游代码（仅信任上游 `StevenMeng5898/SMROS`），但外部 fork PR 仍被 `all_external_contributors` 审批与 `head.repo.full_name` 双重拦截；定时任务本机绝不运行未审阅的上游 Makefile / 构建脚本。
 3. **合并冲突底线**：
    - 必须保留 `.github/workflows/ci-arm64.yml` 与 `docs/fork/`。
    - 必须保留 3 个 `*_shared.rs` 中的 `#[cfg(not(all(target_os = "none", target_arch = "aarch64")))]`（除非上游已合并等价修复）。
