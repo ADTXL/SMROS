@@ -128,7 +128,7 @@ script-check:
 	@bash -n $(SHELL_SCRIPTS)
 
 # Fixed-protocol host launcher tests
-launcher-test:
+launcher-test: hermes-bridge-test
 	@PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-smros-vm-launcher.py
 
 # Fake-QEMU tests for scripts/smoke-qemu.sh with the `make st` contract
@@ -291,6 +291,32 @@ guest-cases:
 		echo "guest-cases: $$base.elf"; \
 		$(GUEST_CC) $(GUEST_CFLAGS) -pthread $(GUEST_LDFLAGS) -lc -o "host_shared/$$base.elf" "$$src"; \
 	done
+
+# Optional model bridge. The supervised local demo uses its own ARM64 disk
+# and does not need the VM launcher or host ICMP configuration.
+.PHONY: hermes-setup hermes-local hermes-bridge hermes-bridge-test run-hermes
+hermes-setup:
+	@bash scripts/setup-hermes-local.sh
+
+hermes-local:
+	@python3 scripts/hermes_local.py
+
+hermes-bridge:
+	@python3 scripts/hermes_bridge.py
+
+hermes-bridge-test:
+	@python3 scripts/test_hermes_bridge.py
+
+run-hermes: override ARCH = aarch64-unknown-none
+run-hermes: SMROS_CPUS = 4
+run-hermes: build-test
+	@$(MAKE) --no-print-directory FXFS_DISK=target/hermes/fxfs.img target/hermes/fxfs.img
+	@python3 scripts/hermes_local.py $(QEMU_SYSTEM_AARCH64) \
+		-M $(QEMU_MACHINE_AARCH64) -cpu $(QEMU_CPU_AARCH64) -smp $(QEMU_SMP) \
+		-m $(QEMU_MEMORY) -nographic -kernel $(KERNEL_AARCH64) \
+		-drive file=target/hermes/fxfs.img,if=none,format=raw,id=fxfs,cache=writethrough \
+		-device virtio-blk-device,drive=fxfs -netdev user,id=smrosnet \
+		-device virtio-net-device,netdev=smrosnet
 
 # Run with QEMU (simple mode)
 run: build $(FXFS_DISK) qemu-icmp vm-launcher
@@ -600,6 +626,10 @@ help:
 	@echo "  verify    - Run test + skt + all Verus proof harnesses"
 	@echo "  apps      - Build guest ELF demos into host_shared/"
 	@echo "  guest-cases - Build tests/guest fail-closed ELFs into host_shared/"
+	@echo "  hermes-setup  - Fetch pinned llama.cpp and Qwen3 for x86_64 Linux"
+	@echo "  run-hermes    - Run ARM64 QEMU with a supervised local model and private disk"
+	@echo "  hermes-local  - Serve the local model and bridge without starting QEMU"
+	@echo "  hermes-bridge - Connect the guest to a Chat Completions endpoint"
 	@echo "  run       - Build and run with QEMU"
 	@echo "  debug     - Run with QEMU in debug mode"
 	@echo "  gdb       - Run with QEMU GDB server"

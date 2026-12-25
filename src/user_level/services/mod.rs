@@ -8,6 +8,7 @@ pub(crate) mod elf_load_logic_shared;
 pub mod fxfs;
 pub mod gemma;
 pub mod hermes_agent;
+mod hermes_llm;
 pub(crate) mod hermes_shell_logic_shared;
 pub mod host_share;
 pub mod html_ui;

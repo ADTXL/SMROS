@@ -384,6 +384,11 @@ pub struct UserShell {
     history_index: usize,
 }
 
+// Common double-width ranges for Chinese terminal input.
+fn wide_char(c: char) -> bool {
+    matches!(c as u32, 0x3000..=0x9fff | 0xf900..=0xfaff | 0xff01..=0xff60)
+}
+
 impl UserShell {
     /// Create a new user shell
     pub fn new() -> Self {
@@ -453,41 +458,56 @@ impl UserShell {
         let line = self.input_line();
         self.print(line.as_str());
         self.print("\x1b[K");
-        for _ in 0..self.input_len.saturating_sub(self.input_cursor) {
-            self.print("\x1b[D");
+        if let Some(tail) = line.get(self.input_cursor..) {
+            for c in tail.chars() {
+                self.print(if wide_char(c) { "\x1b[2D" } else { "\x1b[D" });
+            }
         }
     }
 
     fn move_cursor_left(&mut self) {
-        if self.input_cursor > 0 {
-            self.input_cursor -= 1;
-            self.print("\x1b[D");
+        if let Some(c) = self
+            .input_line()
+            .get(..self.input_cursor)
+            .and_then(|s| s.chars().next_back())
+        {
+            self.input_cursor -= c.len_utf8();
+            self.print(if wide_char(c) { "\x1b[2D" } else { "\x1b[D" });
         }
     }
 
     fn move_cursor_right(&mut self) {
-        if self.input_cursor < self.input_len {
-            self.input_cursor += 1;
-            self.print("\x1b[C");
+        if let Some(c) = self
+            .input_line()
+            .get(self.input_cursor..)
+            .and_then(|s| s.chars().next())
+        {
+            self.input_cursor += c.len_utf8();
+            self.print(if wide_char(c) { "\x1b[2C" } else { "\x1b[C" });
         }
     }
 
     fn insert_input_byte(&mut self, c: u8) {
-        if self.input_len >= SHELL_INPUT_CAPACITY {
+        self.insert_input_bytes(&[c]);
+    }
+
+    fn insert_input_bytes(&mut self, bytes: &[u8]) {
+        if self.input_len + bytes.len() > SHELL_INPUT_CAPACITY {
             return;
         }
-
         let inserted_at_end = self.input_cursor == self.input_len;
-        for index in (self.input_cursor..self.input_len).rev() {
-            self.input_buf[index + 1] = self.input_buf[index];
-        }
-        self.input_buf[self.input_cursor] = c;
-        self.input_len += 1;
-        self.input_cursor += 1;
+        let end = self.input_cursor + bytes.len();
+        self.input_buf
+            .copy_within(self.input_cursor..self.input_len, end);
+        self.input_buf[self.input_cursor..end].copy_from_slice(bytes);
+        self.input_len += bytes.len();
+        self.input_cursor = end;
         self.history_index = self.history.len();
 
         if inserted_at_end {
-            self.print_byte(c);
+            for &byte in bytes {
+                self.print_byte(byte);
+            }
         } else {
             self.repaint_input_line();
         }
@@ -498,11 +518,14 @@ impl UserShell {
             return;
         }
 
-        for index in self.input_cursor..self.input_len {
-            self.input_buf[index - 1] = self.input_buf[index];
+        let mut start = self.input_cursor - 1;
+        while start > 0 && self.input_buf[start] & 0xc0 == 0x80 {
+            start -= 1;
         }
-        self.input_cursor -= 1;
-        self.input_len -= 1;
+        self.input_buf
+            .copy_within(self.input_cursor..self.input_len, start);
+        self.input_len -= self.input_cursor - start;
+        self.input_cursor = start;
         self.history_index = self.history.len();
         self.repaint_input_line();
     }
@@ -701,9 +724,26 @@ impl UserShell {
         self.input_cursor = 0;
         self.history_index = self.history.len();
 
+        let mut utf8 = [0u8; 4];
+        let mut pending = 0;
         loop {
             let c = Self::read_uart_byte();
-
+            // Admit whole UTF-8 characters only in the Hermes prompt. Other
+            // command parsers still expect ASCII and may slice by byte offset.
+            if c >= 128 && self.input_buf[..self.input_cursor].starts_with(b"hermes ask ") {
+                utf8[pending] = c;
+                pending += 1;
+                match core::str::from_utf8(&utf8[..pending]) {
+                    Ok(s) if !s.chars().any(char::is_control) => {
+                        self.insert_input_bytes(s.as_bytes())
+                    }
+                    Err(err) if err.error_len().is_none() && pending < utf8.len() => continue,
+                    _ => {}
+                }
+                pending = 0;
+                continue;
+            }
+            pending = 0;
             if c == b'\r' || c == b'\n' {
                 // End of line
                 self.print("\n");
@@ -773,6 +813,10 @@ impl UserShell {
             self.remember_history(line.as_str());
 
             let cmd = parts[0];
+            if !line.is_ascii() && !line.starts_with("hermes ask ") {
+                self.print("UTF-8 input is supported only for hermes ask.\n");
+                continue;
+            }
 
             // Execute command
             self.execute_command(cmd, &parts[1..]);
@@ -5304,13 +5348,23 @@ fn cmd_hermes(ctx: &mut ShellContext, args: &[&str]) {
                 ctx.serial.write_str("usage: hermes ask <prompt>\n");
                 return;
             }
-            let prompt = join_args(args, 1);
-            match crate::user_level::hermes_agent::run_prompt(prompt.as_str()) {
+            let demo = args[1] == "--demo";
+            let prompt = join_args(args, if demo { 2 } else { 1 });
+            let result = if demo {
+                crate::user_level::hermes_agent::run_demo(&prompt)
+            } else {
+                crate::user_level::hermes_agent::run_prompt(&prompt)
+            };
+            match result {
                 Ok(turn) => {
                     ctx.serial.write_str("Hermes: ");
                     ctx.serial.write_str(turn.answer.as_str());
                     ctx.serial.write_str("\n  tools=");
                     print_usize(&mut ctx.serial, turn.tool_calls);
+                    if !demo {
+                        ctx.serial.write_str(" backend=host\n");
+                        return;
+                    }
                     ctx.serial.write_str(" skills=");
                     print_usize(&mut ctx.serial, turn.skill_hits);
                     ctx.serial.write_str(" [");
@@ -5624,7 +5678,9 @@ fn print_hermes_usage(ctx: &mut ShellContext) {
     ctx.serial.write_str(
         "       hermes test-all suite=smoke|sop [seed=<n>] [iterations=<positive-n>] [hostjobs_every=<n>] [vmc=on|off] [policy=rr|rotate] [place=rr|cpu0]\n",
     );
-    ctx.serial.write_str("       hermes ask <prompt>\n");
+    ctx.serial.write_str(
+        "       hermes ask <prompt> (host model) | hermes ask --demo <prompt> (offline)\n",
+    );
     ctx.serial
         .write_str("       hermes ui  # LVGL-styled keyboard/mouse UI\n");
     ctx.serial.write_str("       hermes web [text|source]\n");
@@ -7834,30 +7890,12 @@ impl HermesUiState {
         self.runtime.clear();
         match crate::user_level::hermes_agent::info() {
             Ok(info) => {
-                self.metrics.push_str(info.provider);
-                self.metrics.push_str(" | ");
-                self.metrics.push_str(info.model);
-                self.metrics.push_str(" | tools ");
-                append_usize_shell(&mut self.metrics, info.tools);
-                self.metrics.push_str(" | skills ");
-                append_usize_shell(&mut self.metrics, info.skills);
-                self.metrics.push_str(" | memory ");
-                append_usize_shell(&mut self.metrics, info.memory_items);
+                self.metrics.push_str("Host model | read-only tools 4");
                 self.metrics.push_str(" | transcripts ");
                 append_usize_shell(&mut self.metrics, info.transcripts);
 
-                self.runtime.push_str("provider: ");
-                self.runtime.push_str(info.provider);
-                self.runtime.push_str("\nmodel: ");
-                self.runtime.push_str(info.model);
-                self.runtime.push_str("\nbackend: ");
-                self.runtime.push_str(info.generation_backend);
-                self.runtime.push_str("\ntools: ");
-                append_usize_shell(&mut self.runtime, info.tools);
-                self.runtime.push_str("  skills: ");
-                append_usize_shell(&mut self.runtime, info.skills);
-                self.runtime.push_str("\nmemory: ");
-                append_usize_shell(&mut self.runtime, info.memory_items);
+                self.runtime
+                    .push_str("model: host bridge\n10.0.2.2:7071\nread-only tools: 4");
                 self.runtime.push_str("  sessions: ");
                 append_usize_shell(&mut self.runtime, info.transcripts);
                 self.runtime.push_str("\nui: ");
@@ -8089,8 +8127,7 @@ fn hermes_ui_submit(ctx: &mut ShellContext, state: &mut HermesUiState) {
     }
 
     state.status = String::from("Submitting...");
-    state.activity =
-        String::from("Running tools, skills, delegation, Gemma, and transcript write.");
+    state.activity = String::from("Waiting for the host model and read-only guest tools.");
     state.dirty.response = true;
     state.dirty.activity = true;
     state.dirty.status = true;
@@ -8101,10 +8138,6 @@ fn hermes_ui_submit(ctx: &mut ShellContext, state: &mut HermesUiState) {
             state.last_answer.push_str(turn.answer.as_str());
             state.last_answer.push_str("\nmetrics: tools=");
             append_usize_shell(&mut state.last_answer, turn.tool_calls);
-            state.last_answer.push_str(" skills=");
-            append_usize_shell(&mut state.last_answer, turn.skill_hits);
-            state.last_answer.push_str(" delegates=");
-            append_usize_shell(&mut state.last_answer, turn.delegated_agents);
             state.last_answer.push_str(" transcript=");
             append_usize_shell(&mut state.last_answer, turn.transcript_bytes);
             state.last_answer.push('B');
@@ -8113,16 +8146,9 @@ fn hermes_ui_submit(ctx: &mut ShellContext, state: &mut HermesUiState) {
             append_usize_shell(&mut state.activity, turn.prompt.len());
             state.activity.push_str("\ntools=");
             append_usize_shell(&mut state.activity, turn.tool_calls);
-            state.activity.push_str(" skills=");
-            append_usize_shell(&mut state.activity, turn.skill_hits);
-            state.activity.push_str("\ndelegates=");
-            append_usize_shell(&mut state.activity, turn.delegated_agents);
-            state.activity.push_str(" tokens=");
-            append_usize_shell(&mut state.activity, turn.model_tokens);
             state.activity.push_str("\ntranscript=");
             append_usize_shell(&mut state.activity, turn.transcript_bytes);
-            state.activity.push_str("B\nskills: ");
-            state.activity.push_str(turn.skill_summary.as_str());
+            state.activity.push_str("B\nbackend: host");
             state.status = String::from("Response updated");
             state.response_scroll = 0;
             state.refresh_metrics();
@@ -9130,7 +9156,7 @@ fn print_hermes_info(
     ctx.serial.write_str(info.upstream);
     ctx.serial.write_str(" v");
     ctx.serial.write_str(info.upstream_version);
-    ctx.serial.write_str("\n  provider: ");
+    ctx.serial.write_str("\n  ask/ui: host bridge 10.0.2.2:7071 (meminfo, uptime, cpuinfo, fxfs)\n  offline demo provider: ");
     ctx.serial.write_str(info.provider);
     ctx.serial.write_str("\n  model: ");
     ctx.serial.write_str(info.model);
@@ -10320,7 +10346,14 @@ fn cmd_cat(ctx: &mut ShellContext, args: &[&str]) {
     };
     match read_fxfs_file_to_vec(path.as_str()) {
         Ok(out) => {
-            print_bytes_as_text(ctx, &out);
+            // Preserve UTF-8 transcripts, but keep filtering terminal controls
+            // and binary files through the existing byte-wise renderer.
+            match core::str::from_utf8(&out) {
+                Ok(text) if text.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\t')) => {
+                    ctx.serial.write_str(text);
+                }
+                _ => print_bytes_as_text(ctx, &out),
+            }
             ctx.serial.write_str("\n");
         }
         Err(err) => {

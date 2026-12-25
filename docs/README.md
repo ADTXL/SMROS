@@ -50,6 +50,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| [`fork/HERMES_LLM.md`](fork/HERMES_LLM.md) | `Living` | Hermes 宿主机模型、只读工具、配置与验证 |
 | [`fork/CI_ARM64.md`](fork/CI_ARM64.md) | `Living` | 自托管 `osaka-arm` runner、`.github/workflows/ci-arm64.yml` 门禁分级、`verus` 与发版流程 |
 | [`fork/UPSTREAM_SYNC.md`](fork/UPSTREAM_SYNC.md) | `Living` | 相对 `StevenMeng5898/SMROS` 的分叉清单、每日方案 A 定时同步与冲突处理红线 |
 | [`fork/KNOWN_DEVIATIONS.md`](fork/KNOWN_DEVIATIONS.md) | `Living` | 本 fork 已知偏差、advisory 步骤根因与上游回推状态 |

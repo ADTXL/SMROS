@@ -3,7 +3,7 @@
 //! Upstream NousResearch/hermes-agent is a Python 3.11 application with hosted
 //! providers, CLI, skills, memory, tools, scheduling, and delegation. SMROS does
 //! not yet host Python, so this module ports the agent contract into a native
-//! service and routes text generation through the SMROS Gemma provider.
+//! service. Interactive turns use the host bridge. Offline tests use the Gemma demo.
 
 #![allow(dead_code)]
 
@@ -23,6 +23,9 @@ const HERMES_TEST_DIR: &str = "/data/hermes/tests";
 const HERMES_CONFIG_PATH: &str = "/data/hermes/config.yaml";
 const HERMES_MEMORY_PATH: &str = "/data/hermes/memory/MEMORY.md";
 const HERMES_USER_PATH: &str = "/data/hermes/memory/USER.md";
+// Keep interactive history separate from reset_test_logs() and testsc fixtures.
+const HOST_SESSION_PATH: &str = "/data/hermes/sessions/host.log";
+const HOST_AUDIT_PATH: &str = "/data/hermes/tools/host.log";
 const HERMES_SESSION_PATH: &str = "/data/hermes/sessions/smros-session.log";
 const HERMES_TOOL_AUDIT_PATH: &str = "/data/hermes/tools/audit.log";
 const HERMES_CRON_PATH: &str = "/data/hermes/cron/nightly-smoke.yaml";
@@ -170,6 +173,7 @@ const HERMES_SKILLS: &[HermesSkillDefinition] = &[
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HermesAgentError {
+    Host(&'static str),
     FxfsInit,
     FxfsPrepare,
     Config,
@@ -189,6 +193,7 @@ pub enum HermesAgentError {
 impl HermesAgentError {
     pub fn as_str(self) -> &'static str {
         match self {
+            HermesAgentError::Host(reason) => reason,
             HermesAgentError::FxfsInit => "fxfs init",
             HermesAgentError::FxfsPrepare => "fxfs prepare",
             HermesAgentError::Config => "config",
@@ -288,9 +293,9 @@ struct HermesConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct ToolCallResult {
-    name: &'static str,
-    output: String,
+pub(super) struct ToolCallResult {
+    pub(super) name: &'static str,
+    pub(super) output: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -404,6 +409,38 @@ pub fn info() -> Result<HermesAgentInfo, HermesAgentError> {
 }
 
 pub fn run_prompt(prompt: &str) -> Result<HermesAgentTurn, HermesAgentError> {
+    let (answer, tools) = super::hermes_llm::ask(prompt)?;
+    // Don't suspend disk writes while waiting for the model.
+    prepare_storage()?;
+    let _persist_guard = fxfs::suspend_persist();
+    ensure_file(HOST_SESSION_PATH, "")?;
+    ensure_file(HOST_AUDIT_PATH, "")?;
+    for tool in &tools {
+        append_tool_audit(HOST_AUDIT_PATH, tool.name, &tool.output)?;
+    }
+    let transcript_bytes = append_transcript(HOST_SESSION_PATH, prompt, &answer, &tools, None)?;
+    let mut display = answer;
+    for tool in &tools {
+        display.push_str("\n  ");
+        display.push_str(tool.name);
+        display.push_str(": ");
+        display.push_str(&tool.output);
+    }
+    Ok(HermesAgentTurn {
+        prompt: String::from(prompt),
+        answer: display,
+        tool_calls: tools.len(),
+        skill_hits: 0,
+        skill_summary: String::new(),
+        delegated_agents: 0,
+        memory_writes: 0,
+        transcript_bytes,
+        model_tokens: 0,
+        model_backend: "host",
+    })
+}
+
+pub fn run_demo(prompt: &str) -> Result<HermesAgentTurn, HermesAgentError> {
     prepare_storage()?;
     let _persist_guard = fxfs::suspend_persist();
     let config = load_config()?;
@@ -430,7 +467,13 @@ pub fn run_prompt(prompt: &str) -> Result<HermesAgentTurn, HermesAgentError> {
     )
     .map_err(|_| HermesAgentError::Gemma)?;
     let answer = compose_answer(&config, &generation)?;
-    let transcript_bytes = append_transcript(prompt, answer.as_str(), &tool_results, &delegate)?;
+    let transcript_bytes = append_transcript(
+        HERMES_SESSION_PATH,
+        prompt,
+        answer.as_str(),
+        &tool_results,
+        Some(&delegate),
+    )?;
     let skill_summary = summarize_skills(&skill_hits);
     refresh_web_ui()?;
 
@@ -548,7 +591,7 @@ pub fn run_full_test() -> Result<HermesAgentTestReport, HermesAgentError> {
         }
 
         let memory_before = memory_item_count()?;
-        let turn = run_prompt("test hermes web ui on SMROS with tools, memory, skills, and /svc")?;
+        let turn = run_demo("test hermes web ui on SMROS with tools, memory, skills, and /svc")?;
         let memory_after = memory_item_count()?;
         let memory_ok = memory_after > memory_before && turn.memory_writes > 0;
         if !memory_ok {
@@ -940,18 +983,18 @@ fn run_tool(name: &'static str, prompt: &str) -> Result<ToolCallResult, HermesAg
         _ => return Err(HermesAgentError::Tool),
     };
 
-    append_tool_audit(name, output.as_str())?;
+    append_tool_audit(HERMES_TOOL_AUDIT_PATH, name, output.as_str())?;
     Ok(ToolCallResult { name, output })
 }
 
-fn append_tool_audit(name: &str, output: &str) -> Result<(), HermesAgentError> {
+fn append_tool_audit(path: &str, name: &str, output: &str) -> Result<(), HermesAgentError> {
     let mut record = String::from("tool=");
     record.push_str(name);
     record.push_str(" output=");
     record.push_str(output);
     record.push('\n');
-    rotate_log_if_needed(HERMES_TOOL_AUDIT_PATH, record.len())?;
-    fxfs::append_file(HERMES_TOOL_AUDIT_PATH, record.as_bytes())
+    rotate_log_if_needed(path, record.len())?;
+    fxfs::append_file(path, record.as_bytes())
         .map(|_| ())
         .map_err(|_| HermesAgentError::Tool)
 }
@@ -1026,13 +1069,14 @@ fn compose_answer(
 }
 
 fn append_transcript(
+    path: &str,
     prompt: &str,
     answer: &str,
     tools: &[ToolCallResult],
-    delegate: &DelegateResult,
+    delegate: Option<&DelegateResult>,
 ) -> Result<usize, HermesAgentError> {
     let mut record = String::from("user: ");
-    push_sanitized(&mut record, prompt);
+    record.extend(prompt.chars().map(|c| if c.is_control() { ' ' } else { c }));
     record.push('\n');
     for tool in tools {
         record.push_str("tool ");
@@ -1041,16 +1085,17 @@ fn append_transcript(
         record.push_str(tool.output.as_str());
         record.push('\n');
     }
-    record.push_str("delegate: ");
-    record.push_str(delegate.summary.as_str());
-    record.push('\n');
+    if let Some(delegate) = delegate {
+        record.push_str("delegate: ");
+        record.push_str(delegate.summary.as_str());
+        record.push('\n');
+    }
     record.push_str("assistant: ");
     record.push_str(answer);
     record.push_str("\n---\n");
 
-    rotate_log_if_needed(HERMES_SESSION_PATH, record.len())?;
-    fxfs::append_file(HERMES_SESSION_PATH, record.as_bytes())
-        .map_err(|_| HermesAgentError::Transcript)?;
+    rotate_log_if_needed(path, record.len())?;
+    fxfs::append_file(path, record.as_bytes()).map_err(|_| HermesAgentError::Transcript)?;
     Ok(record.len())
 }
 
@@ -1103,7 +1148,7 @@ fn build_web_ui_html(info: &HermesAgentInfo) -> Result<String, HermesAgentError>
     push_metric(&mut html, "Cron", info.cron_jobs);
     push_metric(&mut html, "Sessions", info.transcripts);
     push_metric(&mut html, "HTML bytes", info.web_ui_bytes);
-    html.push_str("</div>\n</section>\n<section class=\"grid\">\n<div class=\"stack\"><div class=\"panel composer\"><h2>Prompt Composer</h2><textarea id=\"prompt\">test hermes web ui on SMROS with memory and skills</textarea><div class=\"row\" style=\"margin-top:10px\"><button class=\"button\" id=\"ask\">Ask Hermes</button><button class=\"button ok\" id=\"smoke\">Smoke Test</button><button class=\"button ghost\" id=\"load\">Load Preset</button><button class=\"button ghost\" id=\"clear\">Clear</button><span class=\"small\">Shell: <code>hermes ask &lt;prompt&gt;</code> or <code>hermes ui</code></span></div><div class=\"quick\"><button data-prompt=\"summarize FxFS, /svc, and Gemma state\">Runtime summary</button><button data-prompt=\"plan a Hermes smoke test for network and Docker\">Ops smoke plan</button><button data-prompt=\"review recent memory and transcript context\">Memory review</button><button data-prompt=\"test hermes web ui on SMROS with memory and skills\">UI validation</button></div></div><div class=\"panel\"><h2>Response</h2><div class=\"answer\" id=\"answer\">Gemma responses are generated inside SMROS. This console is stored at <code>");
+    html.push_str("</div>\n</section>\n<section class=\"grid\">\n<div class=\"stack\"><div class=\"panel composer\"><h2>Prompt Composer</h2><textarea id=\"prompt\">test hermes web ui on SMROS with memory and skills</textarea><div class=\"row\" style=\"margin-top:10px\"><button class=\"button\" id=\"ask\">Ask Hermes</button><button class=\"button ok\" id=\"smoke\">Smoke Test</button><button class=\"button ghost\" id=\"load\">Load Preset</button><button class=\"button ghost\" id=\"clear\">Clear</button><span class=\"small\">Shell: <code>hermes ask &lt;prompt&gt;</code> or <code>hermes ui</code></span></div><div class=\"quick\"><button data-prompt=\"summarize FxFS, /svc, and Gemma state\">Runtime summary</button><button data-prompt=\"plan a Hermes smoke test for network and Docker\">Ops smoke plan</button><button data-prompt=\"review recent memory and transcript context\">Memory review</button><button data-prompt=\"test hermes web ui on SMROS with memory and skills\">UI validation</button></div></div><div class=\"panel\"><h2>Response</h2><div class=\"answer\" id=\"answer\">Interactive answers use the host model. Gemma is the offline demo. This console is stored at <code>");
     html.push_str(HERMES_WEB_INDEX_PATH);
     html.push_str("</code> and mirrored by the faster full-screen shell UI.</div></div><div class=\"panel\"><h2>Activity</h2><div class=\"feed\"><div>Prompt composer is ready.</div><div>Use <code>hermes ui</code> for keyboard and mouse interaction.</div><div>Smoke test covers config, model route, skills, memory, tools, Gemma, /svc, and web UI.</div></div></div></div>\n<aside class=\"stack\"><div class=\"panel\"><h2>Runtime</h2><div class=\"pill\">provider ");
     html.push_str(info.provider);

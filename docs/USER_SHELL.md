@@ -443,19 +443,19 @@ The current implementation is a build-time FxFS snapshot because the guest has v
 
 ### Hermes Agent Port
 
-The native SMROS Gemma model service installs model
-metadata, prompt formatting, bounded generation, and generation logs under
-`/data/gemma`. Full Google Gemma weights are still too large for the default
-512 MiB SMROS/QEMU profile, so this is the SMROS-native backend boundary that a
-future full-weight runner can replace.
+SMROS implements a native compatibility port of `NousResearch/hermes-agent`.
+Interactive `hermes ask` and `hermes ui` use the host model bridge over
+VirtIO TCP. On Linux x86_64 with the ARM64 build tools, run `make hermes-setup`
+once and `make run-hermes` to start Qwen3, the bridge and a private QEMU guest.
+Try `hermes ask How much guest memory is free?`. The model can request
+`meminfo`, `cpuinfo`, `uptime` and `fxfs` snapshots. The guest prints the raw
+readings with the answer. See [Hermes model setup](fork/HERMES_LLM.md)
+for existing Chat Completions servers, data handling and limitations.
 
-`hermes` exposes a native SMROS compatibility port of `NousResearch/hermes-agent`.
-The upstream Hermes project is a Python 3.11 application, while SMROS does not
-yet host a Python runtime. Hermes now routes `ask` through the SMROS Gemma
-provider (`gemma/gemma-3n-e2b-smros`) and validates provider/model routing,
-skill lookup, memory updates, tool calls, subagent delegation, cron metadata,
-`/svc`, Gemma generation, the generated web UI, and transcript persistence
-under `/data/hermes`.
+The original SMROS Gemma adapter produces template replies without model
+weights. Use `hermes ask --demo hello` to select it explicitly. Offline
+`hermes test` and `testsc` still exercise the demo, skills, simulated delegation,
+storage and UI. A successful offline test does not verify host inference.
 
 Hermes installs native SMROS skills under `/data/hermes/skills`:
 `smros-kernel`, `hermes-web-ui`, `smros-ops`, `hermes-memory`, `smros-ui`, plus the

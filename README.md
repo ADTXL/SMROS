@@ -411,20 +411,19 @@ coverage was removed.
 Explicit iteration values run exactly that many completed rounds unless a
 nonzero time budget expires first.
 
-The native SMROS Gemma model service installs model
-metadata, prompt formatting, bounded generation, and generation logs under
-`/data/gemma`. Full Google Gemma weights are still too large for the default
-512 MiB SMROS/QEMU profile, so this is the SMROS-native backend boundary that a
-future full-weight runner can replace.
+SMROS implements a native compatibility port of `NousResearch/hermes-agent`.
+Interactive `hermes ask` and `hermes ui` use the host model bridge over
+VirtIO TCP. On Linux x86_64 with the ARM64 build tools, run `make hermes-setup`
+once and `make run-hermes` to start Qwen3, the bridge and a private QEMU guest.
+Try `hermes ask How much guest memory is free?`. The model can request
+`meminfo`, `cpuinfo`, `uptime` and `fxfs` snapshots. The guest prints the raw
+readings with the answer. See [Hermes model setup](docs/fork/HERMES_LLM.md)
+for existing Chat Completions servers, data handling and limitations.
 
-`hermes` is a native SMROS compatibility port of
-`NousResearch/hermes-agent`. Upstream Hermes is a Python 3.11 application, so
-SMROS does not execute the original package directly yet. Hermes now routes
-`ask` through the SMROS Gemma provider (`gemma/gemma-3n-e2b-smros`) and validates
-config, provider/model routing, skills, memory, tool calls, delegated subagents,
-cron metadata, `/svc`, Gemma generation, transcript persistence, LVGL, and QML under
-`/data/hermes`. `hermes test` and `testsc` cover the path. Use `hermes ui` for
-the LVGL-styled full-screen keyboard/mouse terminal UI.
+The original SMROS Gemma adapter produces template replies without model
+weights. Use `hermes ask --demo hello` to select it explicitly. Offline
+`hermes test` and `testsc` still exercise the demo, skills, simulated delegation,
+storage and UI. A successful offline test does not verify host inference.
 
 Hermes can execute explicitly allowlisted guest commands with `hermes exec`,
 or run a deterministic safe campaign with `hermes random`. Each campaign

@@ -411,6 +411,8 @@ work, and the 16 patches under `third_party/posixtest/patches/` stay as they are
   - 待证明
 - `src/user_level/services/hermes_agent.rs`
   - 待证明
+- `src/user_level/services/hermes_llm.rs`
+  - 待证明
 - `src/user_level/services/hermes_shell_logic_shared.rs`
   - 待证明
     Included as ordinary Rust. Campaign iteration checks in the services harness are a separate model. `counted_phase_pass` expands `smros_hermes_stage_verdict_body`. `extra_stage_allows_unavailable` is false for every stage, including Verus.
