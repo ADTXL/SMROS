@@ -1,5 +1,7 @@
 # SMROS
 
+AI agents working on this fork should read [AGENTS.md](AGENTS.md) before making changes. Use a task branch and a pull request for human review.
+
 SMROS is an experimental bare-metal multi-architecture kernel written in Rust for QEMU machines. The current tree boots on ARM64/AArch64, RISC-V64, and x86_64 to a serial diagnostic shell, initializes architecture-selected low-level platform code, mounts a small FxFS-shaped store, keeps heavier syscall validation behind shell commands, and can launch a dynamic PIE ELF through the shell `run` command on the current AArch64 user-binary path.
 
 ## Current Status

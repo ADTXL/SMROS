@@ -14,6 +14,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| [`../AGENTS.md`](../AGENTS.md) | `Living` | AI Agent 协作规则、任务分支、PR 提交与人工合入 |
 | [`../README.md`](../README.md) | `Living` | 仓库总览、工具链要求、构建与运行入口、已知限制 |
 | [`TESTING.md`](TESTING.md) | `Living` | 分层测试体系（`ut` / `it` / `skt` / `st` / `verus` / coverage）与工具链版本锁定 |
 | [`USER_TEST.md`](USER_TEST.md) | `Living` | 当前用户态测试 harness 的实际验证范围 |
