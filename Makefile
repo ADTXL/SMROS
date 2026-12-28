@@ -123,6 +123,17 @@ aarch64-warning-check:
 host-fmt-check:
 	@cargo fmt --manifest-path tests/host/Cargo.toml --check
 
+# Chinese learning guide (offline, Python 3.9+ and PyYAML)
+.PHONY: learning-check learning-fix learning-test
+learning-check:
+	@python3 scripts/check-learning-docs.py
+
+learning-fix:
+	@python3 scripts/check-learning-docs.py --fix
+
+learning-test:
+	@python3 scripts/test-learning-docs.py
+
 # Shell syntax check for project scripts
 script-check:
 	@bash -n $(SHELL_SCRIPTS)
@@ -605,6 +616,9 @@ help:
 	@echo "  aarch64-warning-check - Build and link-check AArch64 with Rust warnings denied"
 	@echo "  host-fmt-check - Check formatting for the host unit-test crate"
 	@echo "  script-check - Check shell script syntax"
+	@echo "  learning-check - Validate learning docs and report source changes"
+	@echo "  learning-fix - Update learning guide line links and status table"
+	@echo "  learning-test - Test the learning docs checker offline"
 	@echo "  ut        - Run host-side unit tests for pure shared logic"
 	@echo "  it        - Run host-side integration contract tests"
 	@echo "  posix-tool-test - Run offline POSIX host-tool unit tests"

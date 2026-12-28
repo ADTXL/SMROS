@@ -17,6 +17,7 @@
 ```mermaid
 flowchart LR
     E["push(master/dev/v*) / same-repo PR / schedule / workflow_dispatch"] --> A["arm64-ci (osaka-arm ARM64)"]
+    E --> D["Learning docs (ubuntu-24.04)"]
     E --> V["verus (ubuntu-24.04 x86_64)"]
     A --> SKT["Upload skt-log-<sha> (14 天)"]
     A --> REL["release (仅 refs/tags/v*, ubuntu-24.04)"]
@@ -42,6 +43,10 @@ flowchart LR
 | 并行度 | `SMROS_BUILD_JOBS=2` |
 
 ## 步骤与门禁分级
+
+### `learning-docs`（`ubuntu-24.04`，超时 10 分钟）
+
+同仓 PR、主干推送、定时和手动运行均使用完整 Git 历史，执行 `make learning-test learning-check`。断链、定位歧义、摘录失配或状态表过期会使文档任务失败，保留原有 tag 发布依赖。依赖内容变化产生待复核警告。详见[学习文档维护说明](LEARNING_DOCS.md)。PR 是否强制通过此任务由仓库的分支保护设置决定。
 
 ### `arm64-ci`（`osaka-arm`，超时 60 分钟）
 

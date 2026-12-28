@@ -1,0 +1,307 @@
+# 仓库根目录相对路径。源码链接的标题指定各自的符号，未直接链接的依赖也列在这里。
+chapters:
+  - document: 01-boot-to-hello.md
+    sources:
+      - Makefile
+      - linker/kernel.ld
+      - src/main.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_objects/scheduler.rs
+      - src/user_level/services/user_shell.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/apps/user_process.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/syscall/syscall.rs
+      - host_shared/hello.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 02-thread-context.md
+    sources:
+      - src/main.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/user_level/services/user_shell.rs
+  - document: 03-scheduler.md
+    sources:
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/kernel_objects/object_logic.rs
+      - src/kernel_objects/object_logic_shared.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/main.rs
+      - src/user_level/services/user_shell.rs
+      - src/user_level/services/perfetto.rs
+  - document: 04-irq-preemption.md
+    sources:
+      - src/main.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/interrupt.rs
+      - src/kernel_lowlevel/ARM64/timer.rs
+      - src/kernel_lowlevel/ARM64/drivers.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/kernel_lowlevel/lowlevel_logic.rs
+      - src/kernel_lowlevel/lowlevel_logic_shared.rs
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/syscall/linux_task.rs
+      - src/user_level/services/user_shell.rs
+  - document: 05-smp.md
+    sources:
+      - src/main.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/smp.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/drivers.rs
+      - src/kernel_lowlevel/ARM64/interrupt.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/kernel_lowlevel/lowlevel_logic.rs
+      - src/kernel_lowlevel/lowlevel_logic_shared.rs
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/kernel_objects/object_logic.rs
+      - src/kernel_objects/object_logic_shared.rs
+      - src/syscall/linux_task.rs
+      - src/user_level/services/user_shell.rs
+      - src/user_level/services/hermes_shell_logic_shared.rs
+  - document: 06-physical-memory.md
+    sources:
+      - linker/kernel.ld
+      - src/main.rs
+      - src/main_logic.rs
+      - src/kernel_lowlevel/memory.rs
+      - src/kernel_lowlevel/lowlevel_logic.rs
+      - src/kernel_lowlevel/lowlevel_logic_shared.rs
+      - src/kernel_lowlevel/aarch64_vm_logic_shared.rs
+      - src/kernel_lowlevel/mmu.rs
+      - src/kernel_lowlevel/kernel_budget.rs
+      - src/kernel_lowlevel/kernel_budget_logic_shared.rs
+      - src/kernel_lowlevel/ARM64/smp.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/drivers.rs
+      - src/kernel_lowlevel/ARM64/user_address_space.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/syscall/linux_process_memory.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/services/user_shell.rs
+      - host_shared/hello.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 07-mmu-virtual-memory.md
+    sources:
+      - src/main.rs
+      - src/kernel_lowlevel/memory.rs
+      - src/kernel_lowlevel/mmu.rs
+      - src/kernel_lowlevel/aarch64_vm_logic_shared.rs
+      - src/kernel_lowlevel/aarch64_exception_logic_shared.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/smp.rs
+      - src/kernel_lowlevel/ARM64/drivers.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/ARM64/user_address_space.rs
+      - src/syscall/linux_process_memory.rs
+      - src/syscall/linux_process_memory_logic_shared.rs
+      - src/syscall/linux_process.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/apps/user_process.rs
+      - tests/guest/g1_stopcont.c
+      - tests/guest/poc_common.h
+      - host_shared/hello.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 08-process-user-mode.md
+    sources:
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_objects/scheduler.rs
+      - src/syscall/linux_process.rs
+      - src/syscall/linux_process_memory.rs
+      - src/syscall/linux_process_memory_logic_shared.rs
+      - src/syscall/linux_task.rs
+      - src/syscall/linux_task_logic_shared.rs
+      - src/syscall/linux_futex.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/services/user_shell.rs
+      - src/user_level/apps/user_process.rs
+      - src/user_level/apps/pthread_mutex_futex.c
+      - host_shared/pthread_mutex_futex.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 09-system-calls.md
+    sources:
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_shared.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/user_address_space.rs
+      - src/kernel_lowlevel/aarch64_vm_logic_shared.rs
+      - src/syscall/linux_process_memory.rs
+      - src/syscall/linux_process_memory_logic_shared.rs
+      - src/syscall/linux_syscall_context.rs
+      - src/syscall/linux_task.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_bridge.rs
+      - src/syscall/syscall_bridge_shared.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/syscall/uaccess.rs
+      - src/user_level/apps/pthread_mutex_futex.c
+      - src/user_level/apps/user_test.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/services/user_logic.rs
+      - src/user_level/services/user_logic_shared.rs
+      - host_shared/pthread_mutex_futex.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 10-sync-ipc.md
+    sources:
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/thread.rs
+      - src/kernel_lowlevel/cpu_local.rs
+      - src/kernel_objects/scheduler.rs
+      - src/kernel_objects/scheduler_logic_shared.rs
+      - src/kernel_objects/compat.rs
+      - src/kernel_objects/channel.rs
+      - src/kernel_objects/types.rs
+      - src/kernel_objects/object_logic.rs
+      - src/kernel_objects/object_logic_shared.rs
+      - src/syscall/linux_process_memory.rs
+      - src/syscall/linux_process_memory_logic_shared.rs
+      - src/syscall/linux_futex.rs
+      - src/syscall/linux_futex_logic_shared.rs
+      - src/syscall/linux_runtime_lock_shared.rs
+      - src/syscall/linux_task.rs
+      - src/syscall/linux_task_logic_shared.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/syscall/syscall_logic.rs
+      - src/syscall/syscall_logic_shared.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/apps/pthread_mutex_futex.c
+      - tests/guest/n6_pipe_smoke.c
+      - tests/guest/n6_zx_smoke.c
+      - host_shared/pthread_mutex_futex.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 11-kernel-objects.md
+    sources:
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/memory.rs
+      - src/kernel_objects/cap.rs
+      - src/kernel_objects/cap_arena.rs
+      - src/kernel_objects/cap_arena_logic_shared.rs
+      - src/kernel_objects/cap_logic_shared.rs
+      - src/kernel_objects/channel.rs
+      - src/kernel_objects/compat.rs
+      - src/kernel_objects/object_logic.rs
+      - src/kernel_objects/object_logic_shared.rs
+      - src/kernel_objects/types.rs
+      - src/kernel_objects/vmar.rs
+      - src/kernel_objects/vmo.rs
+      - src/kernel_objects/vmo_logic_shared.rs
+      - src/syscall/handle_namespace.rs
+      - src/syscall/handle_namespace_logic_shared.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/syscall/syscall_logic.rs
+      - src/syscall/syscall_logic_shared.rs
+      - src/syscall/uaccess.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/services/user_shell.rs
+      - tests/guest/n6_zx_smoke.c
+      - host_shared/lib/ld-linux-aarch64.so.1
+  - document: 12-file-system.md
+    sources:
+      - build.rs
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_objects/compat.rs
+      - src/syscall/handle_namespace.rs
+      - src/syscall/handle_namespace_logic_shared.rs
+      - src/syscall/linux_process_memory.rs
+      - src/syscall/linux_process_memory_logic_shared.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_dispatch.rs
+      - src/syscall/syscall_logic.rs
+      - src/syscall/syscall_logic_shared.rs
+      - src/user_level/services/elf.rs
+      - src/user_level/services/fxfs.rs
+      - src/user_level/services/host_share.rs
+      - src/user_level/services/run_elf.rs
+      - src/user_level/services/user_logic.rs
+      - src/user_level/services/user_logic_shared.rs
+      - src/user_level/services/user_shell.rs
+      - host_shared/hello.elf
+      - host_shared/lib/ld-linux-aarch64.so.1
+      - host_shared/lib/libc.so.6
+  - document: 13-drivers-virtio.md
+    sources:
+      - src/kernel_lowlevel/ARM64/cpu.rs
+      - src/kernel_lowlevel/ARM64/timer.rs
+      - src/kernel_objects/scheduler.rs
+      - src/user_level/drivers/block.rs
+      - src/user_level/drivers/driver_logic.rs
+      - src/user_level/drivers/driver_logic_shared.rs
+      - src/user_level/drivers/linux.rs
+      - src/user_level/drivers/linux_logic.rs
+      - src/user_level/drivers/linux_logic_shared.rs
+      - src/user_level/drivers/mod.rs
+      - src/user_level/services/fxfs.rs
+  - document: 14-virtualization.md
+    sources:
+      - scripts/smros-vm-launcher.py
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
+      - src/kernel_lowlevel/memory.rs
+      - src/kernel_objects/compat.rs
+      - src/kernel_objects/hypervisor.rs
+      - src/kernel_objects/hypervisor_logic_shared.rs
+      - src/kernel_objects/vmar.rs
+      - src/kernel_objects/vmo.rs
+      - src/syscall/syscall.rs
+      - src/syscall/syscall_logic.rs
+      - src/syscall/syscall_logic_shared.rs
+      - src/user_level/services/user_shell.rs
+      - src/user_level/services/vm_host.rs
+  - document: 15-el2-stage2.md
+    sources:
+      - docs/learning/labs/stage2.py
+      - linker/kernel.ld
+      - src/kernel_lowlevel/ARM64/boot.rs
+  - document: 16-vcpu-context.md
+    sources:
+      - docs/learning/labs/stage2.py
+      - docs/learning/labs/vcpu_context.py
+      - linker/kernel.ld
+      - src/kernel_lowlevel/ARM64/boot.rs
+      - src/kernel_lowlevel/ARM64/context_switch.S
