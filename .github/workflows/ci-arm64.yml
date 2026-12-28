@@ -37,6 +37,24 @@ permissions:
   contents: read
 
 jobs:
+  learning-docs:
+    name: Learning docs
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install PyYAML==6.0.2
+      - run: make learning-test learning-check
+
   arm64-ci:
     name: ARM64 build, test & SKT
     if: >-

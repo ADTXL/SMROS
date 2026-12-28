@@ -11,3 +11,9 @@
 5. 如果无法创建 PR，保留任务分支，说明阻塞原因，并在分支已推送时提供创建 PR 的链接。不要改为直接推送到 `master`。
 
 上游定时同步任务继续遵守 [上游同步规则](docs/fork/UPSTREAM_SYNC.md) 中禁止直推的规定。CI 检查见 [CI-ARM64](docs/fork/CI_ARM64.md)。
+
+## 学习文档与源码同步
+
+- 修改内核、构建入口或同步上游前，查阅 [dependencies.yml](docs/learning/dependencies.yml)，找出受影响章节。新增重要子系统时评估是否需要补充学习路线。
+- 修改后核对相关章节的原理、调用路径、数据结构和操作结果。按[维护说明](docs/fork/LEARNING_DOCS.md)登记新增依赖，必要时用 `make learning-fix` 修正行号和状态表，再执行 `make learning-check`。改动检查工具时还要运行 `make learning-test`。
+- 阅读源码后才能更新审核版本，重现实验后才能更新实测版本和平台。保留旧实验对应的版本。PR 中列出受影响的章节、更新或无需更新的依据、已运行的检查和待验证项。

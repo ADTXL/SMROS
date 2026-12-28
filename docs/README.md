@@ -14,6 +14,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| [跟着 SMROS 学操作系统](learning/README.md) | `Living` | 中文入门、ARM64 快照启动与源码导读，含[内核启动](learning/01-boot-to-hello.md)、[线程上下文切换](learning/02-thread-context.md)、[调度选择](learning/03-scheduler.md)、[中断与抢占](learning/04-irq-preemption.md)、[多核调度](learning/05-smp.md)、[物理内存](learning/06-physical-memory.md)、[虚拟内存](learning/07-mmu-virtual-memory.md)、[进程与用户态](learning/08-process-user-mode.md)、[系统调用](learning/09-system-calls.md)、[同步与 IPC](learning/10-sync-ipc.md)、[内核对象与权限](learning/11-kernel-objects.md)、[文件系统](learning/12-file-system.md)、[驱动与 VirtIO](learning/13-drivers-virtio.md)、[虚拟化对照](learning/14-virtualization.md)、[EL2 与第二阶段缺页](learning/15-el2-stage2.md)和[vCPU 上下文保存与恢复](learning/16-vcpu-context.md)的 GDB 实验 |
 | [`../AGENTS.md`](../AGENTS.md) | `Living` | AI Agent 协作规则、任务分支、PR 提交与人工合入 |
 | [`../README.md`](../README.md) | `Living` | 仓库总览、工具链要求、构建与运行入口、已知限制 |
 | [`TESTING.md`](TESTING.md) | `Living` | 分层测试体系（`ut` / `it` / `skt` / `st` / `verus` / coverage）与工具链版本锁定 |
@@ -51,6 +52,7 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| [`fork/LEARNING_DOCS.md`](fork/LEARNING_DOCS.md) | `Living` | 学习章节模板、代码关联、版本审核和 CI 检查 |
 | [`fork/HERMES_LLM.md`](fork/HERMES_LLM.md) | `Living` | Hermes 宿主机模型、只读工具、配置与验证 |
 | [`fork/CI_ARM64.md`](fork/CI_ARM64.md) | `Living` | 自托管 `osaka-arm` runner、`.github/workflows/ci-arm64.yml` 门禁分级、`verus` 与发版流程 |
 | [`fork/UPSTREAM_SYNC.md`](fork/UPSTREAM_SYNC.md) | `Living` | 相对 `StevenMeng5898/SMROS` 的分叉清单、每日方案 A 定时同步与冲突处理红线 |
@@ -71,6 +73,7 @@
 ```mermaid
 flowchart TD
     R["README.md (仓库门面)"] --> I["docs/README.md (本索引)"]
+    I --> S["docs/learning/ (中文学习与使用指南)"]
     I --> L["docs/*.md (上游既有文档，路径锁定)"]
     I --> F["docs/fork/* (Fork 独有运维/ADR，零上游冲突)"]
     I --> A["docs/posix, perf-gate, superpowers (历史快照)"]
