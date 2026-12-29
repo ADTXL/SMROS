@@ -156,6 +156,12 @@ launcher-test: hermes-bridge-test
 # Fake-QEMU tests for scripts/smoke-qemu.sh with the `make st` contract
 smoke-script-test:
 	@PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-smoke-qemu.py
+	@PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-qemu-regression.py
+
+# Cold boots reuse the same image without rebuilding it between scenarios.
+.PHONY: qemu-regression
+qemu-regression:
+	@python3 scripts/qemu_regression.py
 
 # Structured AArch64 ELF layout checker tests
 linker-layout-test:
@@ -623,6 +629,7 @@ help:
 	@echo "Targets:"
 	@echo "  all       - Build the kernel (default)"
 	@echo "  build     - Build the kernel (SMROS_FEATURES=... optional kernel crate features)"
+	@echo "  qemu-regression - Run four AArch64 cold boots on the existing kernel image"
 	@echo "  build-test - Build the production kernel image as a test"
 	@echo "  aarch64-warning-check - Build and link-check AArch64 with Rust warnings denied"
 	@echo "  host-fmt-check - Check formatting for the host unit-test crate"

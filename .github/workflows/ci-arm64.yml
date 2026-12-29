@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       run_skt:
-        description: "Run QEMU boot smoke test (make skt)"
+        description: "Run QEMU smoke and cold-boot regression tests"
         type: boolean
         default: true
       run_cross_build:
@@ -144,6 +144,25 @@ jobs:
           name: skt-log-${{ github.sha }}
           path: target/ci/skt.log
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Cold boots on CPU0 (1 and 4 vCPUs)
+        if: "!cancelled() && (steps.skt.outcome == 'success' || steps.skt.outcome == 'failure')"
+        id: cpu0
+        run: python3 scripts/qemu_regression.py --case 1-cpu0 --case 4-cpu0 --output target/ci/p0-06
+
+      - name: Cold boots for P0-02 and P0-01 (advisory until fixed)
+        if: "!cancelled() && (steps.cpu0.outcome == 'success' || steps.cpu0.outcome == 'failure')"
+        continue-on-error: true
+        run: python3 scripts/qemu_regression.py --case 4-rr --case zx-first --output target/ci/p0-06
+
+      - name: Upload cold boot reports and timeout snapshots
+        if: always() && (steps.cpu0.outcome == 'success' || steps.cpu0.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-06-${{ github.sha }}
+          path: target/ci/p0-06/
+          if-no-files-found: error
           retention-days: 14
 
       - name: Package release artifacts
