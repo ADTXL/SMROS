@@ -1,0 +1,136 @@
+[
+  {
+    "status": "PASS",
+    "errors": [],
+    "online_cpus": 1,
+    "s1_cpu_mask": 1,
+    "last_stage": "finished",
+    "guest_exit": 0,
+    "smoke_exit": 0,
+    "git_head": "dda78bf1466b73c087912c9be0006deafb4b3802",
+    "git_dirty": false,
+    "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 1 -m 2G -nographic -kernel $REPO/target/baselines/20261229-c4f0f5a-qqKuWx/tree/kernel8.img -drive file=/tmp/smros-fxfs-p0pufebf/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+    "utc": "2026-12-29T09:17:46Z",
+    "case": "1-cpu0",
+    "commands": [
+      "sched place cpu0",
+      "run /shared/n6_smp_stress.elf"
+    ],
+    "timeout_s": 40,
+    "vcpus": 1,
+    "placement": "cpu0",
+    "elapsed_s": 7.155,
+    "image_commit": "c4f0f5a-dirty",
+    "image_sha256": "6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f"
+  },
+  {
+    "status": "PASS",
+    "errors": [],
+    "online_cpus": 4,
+    "s1_cpu_mask": 1,
+    "last_stage": "finished",
+    "guest_exit": 0,
+    "smoke_exit": 0,
+    "git_head": "dda78bf1466b73c087912c9be0006deafb4b3802",
+    "git_dirty": false,
+    "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 4 -m 2G -nographic -kernel $REPO/target/baselines/20261229-c4f0f5a-qqKuWx/tree/kernel8.img -drive file=/tmp/smros-fxfs-ng0ffyr5/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+    "utc": "2026-12-29T09:17:53Z",
+    "case": "4-cpu0",
+    "commands": [
+      "sched place cpu0",
+      "run /shared/n6_smp_stress.elf"
+    ],
+    "timeout_s": 40,
+    "vcpus": 4,
+    "placement": "cpu0",
+    "elapsed_s": 7.162,
+    "image_commit": "c4f0f5a-dirty",
+    "image_sha256": "6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f"
+  },
+  {
+    "status": "FAIL",
+    "errors": [
+      "deadline",
+      "missing or unsuccessful guest exit",
+      "missing or out of order: S3"
+    ],
+    "online_cpus": 4,
+    "s1_cpu_mask": null,
+    "last_stage": "S2",
+    "guest_exit": null,
+    "smoke_exit": 124,
+    "diagnostics": {
+      "threads": [
+        {
+          "tid": 0,
+          "state": "Ready",
+          "name": "idle",
+          "cpu": "*"
+        },
+        {
+          "tid": 1,
+          "state": "Running",
+          "name": "user_shell",
+          "cpu": "0"
+        },
+        {
+          "tid": 2,
+          "state": "Blocked",
+          "name": "run_elf",
+          "cpu": "0"
+        },
+        {
+          "tid": 7,
+          "state": "Blocked",
+          "name": "linux_thread",
+          "cpu": "2"
+        }
+      ],
+      "ps_complete": true,
+      "sched_complete": true
+    },
+    "git_head": "dda78bf1466b73c087912c9be0006deafb4b3802",
+    "git_dirty": false,
+    "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 4 -m 2G -nographic -kernel $REPO/target/baselines/20261229-c4f0f5a-qqKuWx/tree/kernel8.img -drive file=/tmp/smros-fxfs-rh30pxo_/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+    "utc": "2026-12-29T09:18:00Z",
+    "case": "4-rr",
+    "commands": [
+      "sched place rr",
+      "run /shared/n6_smp_stress.elf"
+    ],
+    "timeout_s": 90,
+    "vcpus": 4,
+    "placement": "rr",
+    "elapsed_s": 90.128,
+    "image_commit": "c4f0f5a-dirty",
+    "image_sha256": "6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f"
+  },
+  {
+    "status": "FAIL",
+    "errors": [
+      "smoke failed",
+      "missing or unsuccessful guest exit",
+      "missing or out of order: rounds=64",
+      "ZXSMOKE FAIL step=20"
+    ],
+    "online_cpus": 4,
+    "s1_cpu_mask": null,
+    "last_stage": "begin",
+    "guest_exit": 1,
+    "smoke_exit": 1,
+    "git_head": "dda78bf1466b73c087912c9be0006deafb4b3802",
+    "git_dirty": false,
+    "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 4 -m 2G -nographic -kernel $REPO/target/baselines/20261229-c4f0f5a-qqKuWx/tree/kernel8.img -drive file=/tmp/smros-fxfs-dqaz_e_b/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+    "utc": "2026-12-29T09:19:30Z",
+    "case": "zx-first",
+    "commands": [
+      "run /shared/n6_zx_smoke.elf"
+    ],
+    "timeout_s": 40,
+    "vcpus": 4,
+    "placement": null,
+    "elapsed_s": 2.041,
+    "image_commit": "c4f0f5a-dirty",
+    "image_sha256": "6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f"
+  }
+]

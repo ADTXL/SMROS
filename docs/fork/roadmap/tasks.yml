@@ -6,10 +6,10 @@ tasks:
     phase: P0
     round: 1
     priority: 1
-    status: IN_PROGRESS
+    status: IMPLEMENTED
     depends_on: []
     finding: 四种冷启动已接入 CI 配置，固定组均通过，rr 超时捕获 Blocked 线程，zx-first 第 20 步失败
-    next_action: 按实现版本复测，归档逐项结果并核对远端 CI 产物
+    next_action: 在原生 ARM64 CI 核对同版本构建的四份报告和超时快照，补系统验收
     sources:
     - Makefile
     - .github/workflows/ci-arm64.yml
@@ -21,8 +21,8 @@ tasks:
     - 单核、四核 cpu0、四核 rr 分别运行并独立报告
     - 记录提交、镜像 SHA256、QEMU 参数、实际 CPU、耗时、阶段和退出码
     - 注入超时能留下串口、线程状态和最后进度，已知失败可追踪且不会误报通过
-    implementation_commit: null
-    evidence: null
+    implementation_commit: dda78bf1466b73c087912c9be0006deafb4b3802
+    evidence: P0-06-20261229-01.yml
     blocker: null
     verification:
       unit_tests: {required: true, check: 校验阶段匹配、超时及退出码解析, files: [scripts/test-smoke-qemu.py, scripts/test-qemu-regression.py]}
