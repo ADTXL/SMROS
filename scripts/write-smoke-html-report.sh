@@ -10,9 +10,8 @@ fi
 
 SMOKE_LOG="$1"
 HTML_REPORT="$2"
-SMROS_ST_PROMPT="${SMROS_ST_PROMPT:-smros:/>}"
-DEFAULT_SMROS_ST_REQUIRED_PATTERNS="SMROS-A Distributed AI-Native Operating System|[OK] Kernel initialized successfully!|[OK] Serial console initialized|[SYSCALL] Syscall handler initialized|[CHANNEL] Channel subsystem initialized|[INFO] Fast boot complete. Starting shell|[SHELL] Starting shell as scheduled thread...|$SMROS_ST_PROMPT"
-SMROS_ST_REQUIRED_PATTERNS="${SMROS_ST_REQUIRED_PATTERNS:-$DEFAULT_SMROS_ST_REQUIRED_PATTERNS}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SMROS_ST_REQUIRED_PATTERNS="$(bash "$SCRIPT_DIR/smoke-qemu.sh" --print-required-patterns)"
 
 mkdir -p "$(dirname "$HTML_REPORT")"
 
@@ -42,7 +41,8 @@ for pattern in "${required_patterns[@]}"; do
 done
 
 if [ "$total" -eq 0 ]; then
-    percent="100.00"
+    echo "No smoke milestones configured" >&2
+    exit 1
 else
     percent="$(awk -v found="$found" -v total="$total" 'BEGIN { printf "%.2f", (found * 100) / total }')"
 fi

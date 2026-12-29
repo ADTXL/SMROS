@@ -134,6 +134,17 @@ learning-fix:
 learning-test:
 	@python3 scripts/test-learning-docs.py
 
+# SMROS roadmap (offline, Python 3.9+ and PyYAML)
+.PHONY: os-status os-next os-task os-check os-update os-test os-coverage
+os-status os-next os-check os-update os-coverage:
+	@python3 scripts/check-os-roadmap.py $(@:os-%=%)
+
+os-task:
+	@python3 scripts/check-os-roadmap.py task "$$ID"
+
+os-test:
+	@python3 scripts/test-os-roadmap.py
+
 # Shell syntax check for project scripts
 script-check:
 	@bash -n $(SHELL_SCRIPTS)
@@ -619,6 +630,10 @@ help:
 	@echo "  learning-check - Validate learning docs and report source changes"
 	@echo "  learning-fix - Update learning guide line links and status table"
 	@echo "  learning-test - Test the learning docs checker offline"
+	@echo "  os-status / os-next - Show roadmap progress and available work"
+	@echo "  os-coverage - Inspect recorded checks and local coverage reports without building"
+	@echo "  os-task ID=P0-01 - Show one roadmap task and its acceptance criteria"
+	@echo "  os-check / os-update / os-test - Validate, render, or test the roadmap"
 	@echo "  ut        - Run host-side unit tests for pure shared logic"
 	@echo "  it        - Run host-side integration contract tests"
 	@echo "  posix-tool-test - Run offline POSIX host-tool unit tests"

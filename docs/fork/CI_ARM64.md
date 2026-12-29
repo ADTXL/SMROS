@@ -48,6 +48,8 @@ flowchart LR
 
 同仓 PR、主干推送、定时和手动运行均使用完整 Git 历史，执行 `make learning-test learning-check`。断链、定位歧义、摘录失配或状态表过期会使文档任务失败，保留原有 tag 发布依赖。依赖内容变化产生待复核警告。详见[学习文档维护说明](LEARNING_DOCS.md)。PR 是否强制通过此任务由仓库的分支保护设置决定。
 
+同一任务还执行 `make os-test os-check`，检查[开发路线](OS_ROADMAP.md)的任务编号、前置依赖、实测提交、六类验证要求、逐项验收证据及[验证看板](OS_VERIFICATION.md)和开发看板。未同步的看板会导致失败，已同步的待复验项产生警告。该步骤无需编译内核或运行 QEMU。
+
 ### `arm64-ci`（`osaka-arm`，超时 60 分钟）
 
 | 步骤 | 命令 | 级别 | 备注 |
@@ -59,7 +61,7 @@ flowchart LR
 | POSIX host-tool tests | `make posix-tool-test` | `advisory` | 见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md)（`sleep@GLIBC_2.17`） |
 | Host fmt check | `make host-fmt-check` | `advisory` | 上游存在既有格式差异 |
 | Host unit tests | `make ut` | **阻断** | 已通过 3 个 `*_shared.rs` 的 `#[cfg]` 修复转正 |
-| Host integration tests | `make it` | `advisory` | 上游存在 `hns_contracts` 失败，见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md) |
+| Host integration tests | `make it` | `advisory` | [句柄槽误报已在 x86_64 修正](KNOWN_DEVIATIONS.md#hns-recheck)，待原生 ARM64 复测 |
 | Build & link layout | `make build-test` | **阻断** | AArch64 内核构建 + 链接布局检查 |
 | Cross-build | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | `advisory` | 上游 `55adfee` 基线存在跨架构编译错误 |
 | QEMU smoke test | `make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=2 SMROS_ST_TIMEOUT=300` | **阻断** | 上传 `skt-log-<sha>`（保留 14 天），结束时清理 `target/ci/skt-fxfs.img` |

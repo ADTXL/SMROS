@@ -23,8 +23,17 @@
 | :--- | :--- | :--- | :--- |
 | `make posix-tool-test` | `scripts/posix/runtime/smros_posix_compat.c` 第 3682 行含 `.symver smros_sleep_glibc217,sleep@GLIBC_2.17`，在 native ARM64（Ubuntu 24.04 glibc）链接失败：`version node not found for symbol sleep@GLIBC_2.17` | 上游/环境差异 | 适配 native arm64 glibc symver 或仅在交叉目标上编译该 shim |
 | `make host-fmt-check` | 上游基线本身存在未格式化差异 | 上游既有 | 上游清理格式 diff，或改为仅检查变更文件 |
-| `make it` | 上游基线（`50851365834`）中 `tests/host/tests/hns_contracts.rs:103` 的 `handle_namespace_no_bypass_of_wrappers` 失败（`src/syscall/syscall.rs` 存在未走 `.slots()` reader 的直接访问）；此前 native ARM64 还会先命中 `E0407` | 上游既有（`E0407` 已在本 fork 修复） | 修复 `syscall.rs` 中的 `.slots` 访问并在 `osaka-arm` 验证全绿 |
+| `make it` | [句柄槽访问检查](#hns-recheck)原先误报审计计数字段，现已修正 | 宿主机集成测试 | 在 `osaka-arm` 上复测通过后评估转为阻断项 |
 | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | 上游 `55adfee` 基线存在跨架构编译错误 | 上游既有 | 上游修复对应架构编译并在 `CI-ARM64` 确认通过 |
+
+<a id="hns-recheck"></a>
+
+### 句柄槽访问检查复测（2026-12-29）
+
+[原始基线](OS_BASELINE.md)中 251 项集成测试有 1 项失败。旧检查把每个 `.slots` 都当作句柄表访问，误报了 `CapSlotAudit.slots` 和 `CapAuditReport.slots` 的计数读取。[修复后的测试](../../tests/host/tests/hns_contracts.rs)用宿主测试专用的 `proc-macro2` 读取 Rust 词元。它识别 `audit_cap_slots(...)` 和 `cap_audit_all()` 的直接局部绑定，对其他接收者仍要求使用 `.slots()`。这是源码约束检查，不能推断任意 Rust 表达式的类型。
+
+- x86_64 Linux 本地复测通过 `make ut` 495/495、`make it` 253/253。新增两个正反例测试，覆盖审计结果改名、局部变量遮蔽、跨行读取、句柄别名和直接访问。隔离副本将 `syscall.rs` 第 170 行的 `handles.slots()` 改为 `handles.slots` 后，检查准确拒绝了该行。
+- 本次无需忽略失败即可生成覆盖率报告。UT 87.88%、仅 IT 25.84%、混合 87.93%，与原始基线的命中行数和分母一致。未修改内核，未重跑 QEMU、Verus 或原生 ARM64 CI。P0-01 的对象身份冲突仍待修复。
 
 ## 3. 文档与上游约定偏差
 

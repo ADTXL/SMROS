@@ -52,6 +52,12 @@
 
 | 文档 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| [SMROS 测试与证明基线](fork/OS_BASELINE.md) | `Snapshot` | 2026-12-29，UT 与 IT 行覆盖率、两轮 QEMU 实测、Verus 和并发模型证据 |
+| [SMROS 开发进度](fork/OS_TASKS.md) | `Living` | 自动汇总 OS、虚拟化和专项的验收进度、阻塞原因与下一批任务 |
+| [测试与证明看板](fork/OS_VERIFICATION.md) | `Living` | 六类验证的证据进度、待复验项和适用范围 |
+| [从句柄冲突学习形式化证明](fork/OS_VALIDATION.md) | `Living` | 测试用例、行覆盖率、串口里程碑、Verus 和并发模型 |
+| [SMROS 开发路线与验收](fork/OS_ROADMAP.md) | `Living` | 双线开发轮次、验收场景、任务命令和证据维护 |
+| [SMROS 操作系统完整性评估与完善路线](fork/OS_COMPLETENESS.md) | `Snapshot` | 2026-12-29，ARM64 四核实测、24 个子系统、P0～P3 建议及验收条件 |
 | [`fork/LEARNING_DOCS.md`](fork/LEARNING_DOCS.md) | `Living` | 学习章节模板、代码关联、版本审核和 CI 检查 |
 | [`fork/HERMES_LLM.md`](fork/HERMES_LLM.md) | `Living` | Hermes 宿主机模型、只读工具、配置与验证 |
 | [`fork/CI_ARM64.md`](fork/CI_ARM64.md) | `Living` | 自托管 `osaka-arm` runner、`.github/workflows/ci-arm64.yml` 门禁分级、`verus` 与发版流程 |

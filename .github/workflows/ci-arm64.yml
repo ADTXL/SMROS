@@ -54,6 +54,8 @@ jobs:
           python-version: "3.12"
       - run: python3 -m pip install PyYAML==6.0.2
       - run: make learning-test learning-check
+      - name: Validate roadmap and acceptance evidence
+        run: make os-test os-check
 
   arm64-ci:
     name: ARM64 build, test & SKT
@@ -104,7 +106,7 @@ jobs:
       - name: Host unit tests (make ut)
         run: make ut
 
-      - name: Host integration tests (advisory — native arm64 cfg + upstream hns_contracts)
+      - name: Host integration tests (advisory — pending native ARM64 validation)
         continue-on-error: true
         run: make it
 
