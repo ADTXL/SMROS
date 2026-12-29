@@ -38,10 +38,10 @@ tasks:
     phase: P0
     round: 1
     priority: 2
-    status: IN_PROGRESS
+    status: VERIFIED
     depends_on: []
-    finding: 已统一对象编号并拒绝重复发布。宿主、四核冷启动、128 轮对象操作及 100 轮四核竞争关闭初测通过
-    next_action: 在实现提交上复测并归档系统日志、证明与验收结果
+    finding: 旧版冷启动第 20 步失败，修复版通过。三次四核回归共 384 轮对象操作、300 轮竞争关闭，审计计数无增长
+    next_action: 在后续 PR 中核对原生 ARM64 CI 的 zx-first 和对象回归日志
     sources:
     - src/kernel_objects/cap.rs
     - src/kernel_objects/cap_ids.rs
@@ -67,8 +67,8 @@ tasks:
     - 跨进程转移仅使指定旧句柄失效，槽位复用不越权
     - s7_handle_race 竞争关闭仅一次成功
     - 连续 100 轮无资源泄漏
-    implementation_commit: null
-    evidence: null
+    implementation_commit: ddf20389769d8a49a42c0e01c431596897989e56
+    evidence: P0-01-20261229-01.yml
     blocker: null
     verification:
       unit_tests: {required: true, check: 交错分配 VMO 与 Event，覆盖边界及耗尽, files: [tests/host/src/lib.rs]}

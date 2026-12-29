@@ -1,0 +1,23 @@
+{
+  "status": "PASS",
+  "errors": [],
+  "online_cpus": 4,
+  "s1_cpu_mask": null,
+  "last_stage": "finished",
+  "guest_exit": 0,
+  "smoke_exit": 0,
+  "git_head": "ddf20389769d8a49a42c0e01c431596897989e56",
+  "git_dirty": false,
+  "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 4 -m 2G -nographic -kernel $TREE/kernel8.img -drive file=/tmp/smros-fxfs-_40j_928/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+  "utc": "2026-12-29T11:48:01Z",
+  "case": "zx-first",
+  "commands": [
+    "run /shared/n6_zx_smoke.elf"
+  ],
+  "timeout_s": 40,
+  "vcpus": 4,
+  "placement": null,
+  "elapsed_s": 3.072,
+  "image_commit": "ddf2038",
+  "image_sha256": "7f0b2bc105f295a59a8c3d135abeb98bdde3f851d342aa3da8cbe6dc5ec6a91b"
+}
