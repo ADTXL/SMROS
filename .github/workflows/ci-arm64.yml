@@ -54,6 +54,8 @@ jobs:
           python-version: "3.12"
       - run: python3 -m pip install PyYAML==6.0.2
       - run: make learning-test learning-check
+      - name: Validate roadmap and acceptance evidence
+        run: make os-test os-check
 
   arm64-ci:
     name: ARM64 build, test & SKT

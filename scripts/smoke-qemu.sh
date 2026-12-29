@@ -49,6 +49,11 @@ SMROS_ST_LOG="${SMROS_ST_LOG:-$REPO_ROOT/target/smros-smoke-qemu.log}"
 SMROS_ST_PROMPT="${SMROS_ST_PROMPT:-smros:/>}"
 DEFAULT_SMROS_ST_REQUIRED_PATTERNS="SMROS-A Distributed AI-Native Operating System|[OK] Kernel initialized successfully!|[OK] Serial console initialized|[SYSCALL] Syscall handler initialized|[CHANNEL] Channel subsystem initialized|[INFO] Fast boot complete. Starting shell|[SHELL] Starting shell as scheduled thread...|=== Test Complete ===|[OK] syscall and POSIX fuzz completed|Hermes random campaign complete seed=1 iterations=1|Hermes denied forbidden command: kill|sigstress case=wake_xcpu|smp cores=|sched sample workers=|ZXSMOKE ok rounds=|PIPESMOKE ok|SMPSTRESS ok|$SMROS_ST_PROMPT"
 SMROS_ST_REQUIRED_PATTERNS="${SMROS_ST_REQUIRED_PATTERNS:-$DEFAULT_SMROS_ST_REQUIRED_PATTERNS}"
+# Let the HTML reporter use the exact same default and custom checkpoints.
+if [[ "${1:-}" == --print-required-patterns ]]; then
+    printf '%s\n' "$SMROS_ST_REQUIRED_PATTERNS"
+    exit 0
+fi
 SMROS_ST_COMMANDS="${SMROS_ST_COMMANDS:-testsc
 sched sample 8
 fuzzsc seed=1 iterations=1

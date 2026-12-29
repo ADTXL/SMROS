@@ -1,0 +1,227 @@
+{
+  "date": "2026-12-29",
+  "head": "c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e",
+  "dirty": true,
+  "input_manifest_sha256": "ab1321b6273d19f569bbd7c5022c3fa69a749a4a0e0f3352c7f9169b33c51ea7",
+  "kernel_sha256": "6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f",
+  "arch": "aarch64-unknown-none",
+  "logical_cpus": 4,
+  "tools": {
+    "rustc": "1.96.0-nightly (23903d01c 2026-03-26)",
+    "cargo-llvm-cov": "0.9.4",
+    "qemu": "8.2.2",
+    "verus": "0.2026.04.19.6f7d4de",
+    "cbmc": "6.11.0",
+    "herd7": "7.58"
+  },
+  "coverage": {
+    "lib": {
+      "files": 29,
+      "lines": [
+        11393,
+        12964
+      ],
+      "functions": [
+        1104,
+        1258
+      ],
+      "test_failures": 0
+    },
+    "tests": {
+      "files": 29,
+      "lines": [
+        11399,
+        12964
+      ],
+      "functions": [
+        1106,
+        1258
+      ],
+      "test_failures": 1
+    },
+    "integration-only": {
+      "files": 7,
+      "lines": [
+        655,
+        2535
+      ],
+      "functions": [
+        78,
+        288
+      ],
+      "test_failures": 1
+    }
+  },
+  "tests": {
+    "ut": {
+      "passed": 495,
+      "failed": 0,
+      "ignored": 0,
+      "failures": [],
+      "exit": 0
+    },
+    "it-all": {
+      "passed": 250,
+      "failed": 1,
+      "ignored": 0,
+      "failures": [
+        "handle_namespace_no_bypass_of_wrappers"
+      ],
+      "exit": 101
+    },
+    "cov-it": {
+      "exit": 2
+    },
+    "cov-it-all": {
+      "exit": 0
+    },
+    "cov-it-only": {
+      "exit": 0
+    },
+    "cov-ut": {
+      "exit": 0
+    },
+    "it": {
+      "exit": 2
+    },
+    "cov-host": {
+      "exit": 0
+    }
+  },
+  "system": {
+    "st": [
+      {
+        "exit": 0,
+        "online_cpus": 4
+      },
+      {
+        "exit": 0,
+        "online_cpus": 4
+      }
+    ],
+    "skt": [
+      {
+        "exit": 0,
+        "online_cpus": 4,
+        "milestones": [
+          18,
+          18
+        ]
+      },
+      {
+        "exit": 0,
+        "online_cpus": 4,
+        "milestones": [
+          18,
+          18
+        ]
+      }
+    ],
+    "zx-first": [
+      {
+        "exit": 1,
+        "online_cpus": 4,
+        "failed_step": 20
+      },
+      {
+        "exit": 1,
+        "online_cpus": 4,
+        "failed_step": 20
+      }
+    ],
+    "cpu1": [
+      {
+        "exit": 0,
+        "online_cpus": 1,
+        "placement": "cpu0",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "rounds": 800,
+        "s1_cpu_mask": 1,
+        "elapsed_seconds": 2.84
+      },
+      {
+        "exit": 0,
+        "online_cpus": 1,
+        "placement": "cpu0",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "rounds": 800,
+        "s1_cpu_mask": 1,
+        "elapsed_seconds": 2.74
+      }
+    ],
+    "cpu4": [
+      {
+        "exit": 0,
+        "online_cpus": 4,
+        "placement": "cpu0",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "rounds": 800,
+        "s1_cpu_mask": 1,
+        "elapsed_seconds": 2.8
+      },
+      {
+        "exit": 0,
+        "online_cpus": 4,
+        "placement": "cpu0",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "rounds": 800,
+        "s1_cpu_mask": 1,
+        "elapsed_seconds": 2.79
+      }
+    ],
+    "rr4": [
+      {
+        "exit": 1,
+        "online_cpus": 4,
+        "placement": "rr",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "timeout_seconds": 90
+      },
+      {
+        "exit": 1,
+        "online_cpus": 4,
+        "placement": "rr",
+        "phase": [
+          "S1",
+          "S2"
+        ],
+        "timeout_seconds": 90
+      }
+    ]
+  },
+  "cbmc": {
+    "futex_exit": 0,
+    "signal_exit": 0,
+    "signal_cases": 15,
+    "herd7_cases": 11
+  },
+  "verus": {
+    "syscall": 360,
+    "kernel-objects": 296,
+    "kernel-lowlevel": 148,
+    "user-level": 206,
+    "services": 145,
+    "exit": 0
+  },
+  "mutation": {
+    "functions": 113,
+    "killed": 113,
+    "signed_off": 0,
+    "vacuous": 0
+  }
+}

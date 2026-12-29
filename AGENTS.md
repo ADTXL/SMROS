@@ -17,3 +17,10 @@
 - 修改内核、构建入口或同步上游前，查阅 [dependencies.yml](docs/learning/dependencies.yml)，找出受影响章节。新增重要子系统时评估是否需要补充学习路线。
 - 修改后核对相关章节的原理、调用路径、数据结构和操作结果。按[维护说明](docs/fork/LEARNING_DOCS.md)登记新增依赖，必要时用 `make learning-fix` 修正行号和状态表，再执行 `make learning-check`。改动检查工具时还要运行 `make learning-test`。
 - 阅读源码后才能更新审核版本，重现实验后才能更新实测版本和平台。保留旧实验对应的版本。PR 中列出受影响的章节、更新或无需更新的依据、已运行的检查和待验证项。
+
+## OS 与虚拟化路线交接
+
+- 继续 SMROS 路线开发时，先看 [路线](docs/fork/OS_ROADMAP.md) 和 [任务清单](docs/fork/roadmap/tasks.yml)，运行 `make os-status`、`make os-next`。用户指定任务时按指定范围工作，否则优先恢复已开始的任务，用 `make os-task ID=P0-01` 这类命令核对依赖和验收条件。
+- 结束时在清单中记录实际进展、未运行或未通过的测试、阻塞原因和下次动作，补齐新增源码及测试依赖。实现和实测分开登记，只有逐项通过并保存[验收记录](docs/fork/roadmap/evidence/README.md)后才标记 VERIFIED。保留历史证据，未提交的实现不要填虚构提交号。
+- 每项功能按[验证方法](docs/fork/OS_VALIDATION.md)同步单元、集成、系统测试及适用的证明和并发模型。Bug 修复保留旧版失败与修复后通过证据。将新增测试、证明、模型、文档登记到对应 `verification.*.files`，同步维护 Verus 分类。变更并发协议或证明边界时重新审视豁免理由。区分宿主行覆盖率、串口里程碑和证明范围，未运行的项目不报通过。
+- 运行 `make os-update` 生成[验证看板](docs/fork/OS_VERIFICATION.md)和[看板](docs/fork/OS_TASKS.md)，再运行 `make os-check` 和 `make learning-check`。修改路线工具时运行 `make os-test`。向用户说明完成项、未验证项和下一步。

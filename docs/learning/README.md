@@ -112,6 +112,10 @@ Shell 和程序可以交错输出，提示符可能先于程序输出出现。�
 
 [第 10 课的 Channel 实验](10-sync-ipc.md#channel)已复现消息读写和失败重试。该镜像的完整 `n6_zx_smoke` 测试在后续关闭 VMO 句柄时报告 `ZXSMOKE FAIL step=20`。[第 11 课](11-kernel-objects.md#failure)追踪了这次失败中的对象编号冲突和句柄转移。
 
+[SMROS 操作系统完整性评估与完善路线](../fork/OS_COMPLETENESS.md) 汇总前 16 课和四核 QEMU 的观察，列出尚待修复的问题、开发优先级和验收场景。最新进展见[开发看板](../fork/OS_TASKS.md)，任务顺序和验收方法见[开发路线](../fork/OS_ROADMAP.md)。
+
+延伸阅读：[从句柄冲突学习测试、覆盖率与形式化证明](../fork/OS_VALIDATION.md)，对照[测试与证明看板](../fork/OS_VERIFICATION.md)查看各任务的验证目标。
+
 ## 学习路线
 
 前十四课从 SMROS 启动讲到 VM 管理模型。第 15 课起进入 ARM64 硬件虚拟化实验，先用[独立的单核 QEMU](15-el2-stage2.md#lab)观察第二阶段缺页和重试，再[检查 EL2 有没有破坏客体寄存器](16-vcpu-context.md#lab)。

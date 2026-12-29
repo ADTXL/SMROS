@@ -132,6 +132,10 @@ feeding fixed mmap checks, and Makefile/docs wiring for the test layers.
 
 ## Coverage Reports
 
+Use `make os-coverage` to inspect existing reports without compiling anything.
+See the [validation guide](fork/OS_VALIDATION.md) for the distinction between host
+line coverage, QEMU checkpoints and the scope of the formal proofs.
+
 Run:
 
 ```bash
@@ -158,6 +162,10 @@ Those write to `target/coverage/ut/html/index.html` and
 serial smoke report to `target/coverage/st/index.html` and the raw serial log to
 `target/coverage/st/smros-smoke-qemu.log`.
 
+The IT wrapper uses Cargo's `--tests`, which can also include library unit tests.
+The SKT report reads the same serial patterns as the smoke script. Inspect the
+current list with `bash scripts/smoke-qemu.sh --print-required-patterns`.
+
 Run the full coverage/smoke view with:
 
 ```bash
@@ -165,7 +173,7 @@ make coverage
 ```
 
 `make coverage` generates the host UT llvm-cov HTML report and the
-QEMU `skt` smoke HTML/log report. The host report is hard-gated at 87% lines
+QEMU `skt` smoke HTML/log report. The host wrapper defaults to a threshold of 87% lines
 (the 8fb5b9b floor; ratchet up, never down).
 llvm-cov measures the Rust host tests; the QEMU `skt` layer is reported as
 100% required-serial-milestone coverage when every boot milestone is found, not

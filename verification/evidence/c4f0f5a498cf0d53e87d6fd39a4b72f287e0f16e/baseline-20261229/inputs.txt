@@ -1,0 +1,52 @@
+c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e
+rustc 1.96.0-nightly (23903d01c 2026-03-26)
+binary: rustc
+commit-hash: 23903d01c237d7c7d4fb62b82ca846bc45de4e0c
+commit-date: 2026-03-26
+host: x86_64-unknown-linux-gnu
+release: 1.96.0-nightly
+LLVM version: 22.1.2
+cargo 1.96.0-nightly (e84cb639e 2026-03-21)
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+Copyright (c) 2003-2023 Fabrice Bellard and the QEMU Project developers
+aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Tue Dec 29 07:40:05 UTC 2026
+
+6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f  kernel8.img
+1ed477ddbdf77da9c3198eb63552c4fed99ea55d19e3cbf9a11307e693b4424d  target/aarch64-unknown-none/release/smros
+9ac663e69244adcf02175341cf14dbc04e94721989fa3584aba8790135cc7d29  host_shared/n6_pipe_smoke.elf
+73768db03eefd74c4d42ccd63d8e76e46f781c2cc71d0c967fe8fa940341eaa4  host_shared/n6_smp_stress.elf
+12d0b901014c136f430354ace1ec529f85d38f0c75419e05260296db27bffa6c  host_shared/n6_zx_smoke.elf
+
+97a6e2bfbc2c516cd9816e8c87c3acc412953479a3351b308d139e0af9550672  herd.deb
+cc840db481ca03b3f9f124e099248c39ffc77355b81fffc194f9a8333badc0a0  libc.deb
+b3721aa541038384d7801ea3aeabbcddc3e8845ac8f1cbff637cf8dec7481ac8  cbmc.deb
+d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  llvm.tar.gz
+
+ M .github/workflows/ci-arm64.yml
+ M AGENTS.md
+ M Makefile
+ M docs/README.md
+ M docs/TESTING.md
+ M docs/fork/CI_ARM64.md
+ M docs/learning/README.md
+ M scripts/smoke-qemu.sh
+ M scripts/write-smoke-html-report.sh
+?? docs/fork/OS_COMPLETENESS.md
+?? docs/fork/OS_ROADMAP.md
+?? docs/fork/OS_TASKS.md
+?? docs/fork/OS_VALIDATION.md
+?? docs/fork/OS_VERIFICATION.md
+?? docs/fork/roadmap/
+?? scripts/check-os-roadmap.py
+?? scripts/roadmap_coverage.py
+?? scripts/test-os-roadmap.py
+
+ca693601e82fb8e6ad1cbf876fb1554eba109e7cae742020e9b8f1cc342a53cf  Makefile
+1d140fdbf78caf4801e66a23919ea8b7af637dfe7024af4c2a45e2524edaa6c9  docs/VERUS_COVERAGE.md
+0b7e4f482c28c0168dc24c60e5499700ee69d879fb4e1e945e9ffd6ed274cda1  rust-toolchain.toml
+7328528c8b5649937a7c2c3b40a1ecc22ad9bd1c39914d2a6d89627b539786d7  scripts/run-host-coverage.sh
+a56c2272ee08e91f2ebd871f735623f1b058f69ae97d211476a72a6041a142df  scripts/run-host-unit-tests.sh
+b8e383ed9c3a76eb9ce7b49973b94411f535d681a1879c4e4e200362717e97c8  scripts/smoke-qemu.sh
+4e66c1eda756b65582f1065ebe019d5a246201b891cfb53149544e043f5edad8  scripts/write-smoke-html-report.sh
+24b1efeba8bdadd981bc6b3994a64ac0627244cff4e417ff26e90485fc88e7d2  verification/verus-toolchain.env

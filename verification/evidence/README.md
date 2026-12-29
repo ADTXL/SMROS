@@ -7,6 +7,10 @@ under the full commit it measured, and then left alone.
 `verification/logs/` is the ignored directory a run rewrites. Do not put a
 new log there and commit it.
 
+## `c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e`
+
+[2026-12-29 validation baseline](c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e/baseline-20261229/) and [interpretation and replay instructions](../../docs/fork/OS_BASELINE.md). This was a dirty worktree. The kernel, test sources and proof sources matched HEAD. See `inputs.txt` for the changed files, tool versions and hashes. Paths in compressed logs use `$RUN`, `$REPO` and `$HOME` in place of local absolute prefixes. Coverage counts use covered / total, with failures retained. Verify the archive from its directory with `sha256sum -c SHA256SUMS`.
+
 ## `751b308560119ceb3de3571cfaf90787cd8de44d`
 
 The hermes campaign that booted that commit (`utc=2026-11-23T19:58:53Z`,

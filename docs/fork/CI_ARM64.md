@@ -48,6 +48,8 @@ flowchart LR
 
 同仓 PR、主干推送、定时和手动运行均使用完整 Git 历史，执行 `make learning-test learning-check`。断链、定位歧义、摘录失配或状态表过期会使文档任务失败，保留原有 tag 发布依赖。依赖内容变化产生待复核警告。详见[学习文档维护说明](LEARNING_DOCS.md)。PR 是否强制通过此任务由仓库的分支保护设置决定。
 
+同一任务还执行 `make os-test os-check`，检查[开发路线](OS_ROADMAP.md)的任务编号、前置依赖、实测提交、六类验证要求、逐项验收证据及[验证看板](OS_VERIFICATION.md)和开发看板。未同步的看板会导致失败，已同步的待复验项产生警告。该步骤无需编译内核或运行 QEMU。
+
 ### `arm64-ci`（`osaka-arm`，超时 60 分钟）
 
 | 步骤 | 命令 | 级别 | 备注 |
