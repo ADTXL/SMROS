@@ -27,7 +27,7 @@
 
 `make coverage-host` 通过默认 87% 行覆盖率门槛。仅 IT 统计到 7 个源文件，UT 与混合统计到 29 个。混合报告比 UT 多命中 6 行，都位于 `syscall_logic_shared.rs`。分母只包含宿主机插桩构建纳入统计的代码，已排除 `tests/host/src/lib.rs`。这些比例不表示 QEMU 裸机内核覆盖率。
 
-**集成测试失败项**为 [handle_namespace_no_bypass_of_wrappers](https://github.com/ADTXL/SMROS/blob/c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e/tests/host/tests/hns_contracts.rs#L97)。它要求 `syscall.rs` 内出现的每个 `.slots` 都紧跟左括号。此次命中[审计结果的字段访问](../../src/syscall/syscall.rs#L5560)，对应 [CapSlotAudit.slots](../../src/kernel_objects/cap_arena.rs#L115) 的计数值。从该处代码看是文本匹配范围过宽，保留当时的失败结论。这与运行时 VMO 和 Event 编号冲突分开跟踪。
+**集成测试失败项**为 [handle_namespace_no_bypass_of_wrappers](https://github.com/ADTXL/SMROS/blob/c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e/tests/host/tests/hns_contracts.rs#L97)。它要求 `syscall.rs` 内出现的每个 `.slots` 都紧跟左括号。此次命中[审计结果的字段访问](../../src/syscall/syscall.rs#L5560)，对应 [CapSlotAudit.slots](../../src/kernel_objects/cap_arena.rs#L115) 的计数值。从该处代码看是文本匹配范围过宽，保留当时的失败结论，后续结果见[句柄槽访问检查复测](KNOWN_DEVIATIONS.md#hns-recheck)。这与运行时 VMO 和 Event 编号冲突分开跟踪。
 
 `make it` 和 `make coverage-it` 都在该测试处提前退出。全量集成测试使用 `--no-fail-fast`，两轮均只有这一项失败。诊断报告使用 `--ignore-run-fail` 收集所有可用计数，该选项可能使报告命令成功退出，验收仍取原始测试结果。详见[单测日志][ut]、[集成日志][it]。
 

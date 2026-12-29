@@ -38,7 +38,7 @@ tasks:
     priority: 2
     status: TODO
     depends_on: []
-    finding: 宿主句柄槽检查误报，IT 250/251 通过。冷启动 step=20 的对象身份冲突仍待修复
+    finding: 宿主句柄槽检查误报已修正，IT 253/253 通过。冷启动 step=20 的对象身份冲突仍待修复
     next_action: 统一内部对象身份分配，检查发布、转移和关闭路径
     sources:
     - src/kernel_objects/cap.rs
@@ -58,7 +58,7 @@ tasks:
     blocker: null
     verification:
       unit_tests: {required: true, check: 交错分配 VMO 与 Event，覆盖边界及耗尽, files: [tests/host/src/lib.rs]}
-      integration_tests: {required: true, check: 重放编号冲突，验证转移、旧槽和权限, files: [tests/host/tests/compat_table_behavior.rs]}
+      integration_tests: {required: true, check: 重放编号冲突，验证转移、旧槽和权限, files: [tests/host/tests/compat_table_behavior.rs, tests/host/tests/hns_contracts.rs, tests/host/Cargo.toml, tests/host/Cargo.lock]}
       system_tests: {required: true, check: n6_zx_smoke 与 s7_handle_race，修复前失败、修复后 100 轮, files: [scripts/smoke-qemu.sh, tests/guest/n6_zx_smoke.c, tests/guest/s7_handle_race.c]}
       formal_proof: {required: true, check: Verus · 活对象身份唯一，转移后旧句柄失效且权限不增加, files: [verification/kernel_objects/src/lib.rs, verification/syscall/src/lib.rs, scripts/audit-verus-mutation.py]}
       concurrency_model: {required: false, reason: 本项只改身份分配，竞争关闭由压力用例验证；改锁协议时补模型}

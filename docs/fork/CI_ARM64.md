@@ -61,7 +61,7 @@ flowchart LR
 | POSIX host-tool tests | `make posix-tool-test` | `advisory` | 见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md)（`sleep@GLIBC_2.17`） |
 | Host fmt check | `make host-fmt-check` | `advisory` | 上游存在既有格式差异 |
 | Host unit tests | `make ut` | **阻断** | 已通过 3 个 `*_shared.rs` 的 `#[cfg]` 修复转正 |
-| Host integration tests | `make it` | `advisory` | 上游存在 `hns_contracts` 失败，见 [`KNOWN_DEVIATIONS.md`](KNOWN_DEVIATIONS.md) |
+| Host integration tests | `make it` | `advisory` | [句柄槽误报已在 x86_64 修正](KNOWN_DEVIATIONS.md#hns-recheck)，待原生 ARM64 复测 |
 | Build & link layout | `make build-test` | **阻断** | AArch64 内核构建 + 链接布局检查 |
 | Cross-build | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | `advisory` | 上游 `55adfee` 基线存在跨架构编译错误 |
 | QEMU smoke test | `make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=2 SMROS_ST_TIMEOUT=300` | **阻断** | 上传 `skt-log-<sha>`（保留 14 天），结束时清理 `target/ci/skt-fxfs.img` |

@@ -10,3 +10,6 @@ default = []
 signal_wake_broken = []
 
 [dependencies]
+
+[dev-dependencies]
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
