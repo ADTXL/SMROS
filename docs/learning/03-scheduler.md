@@ -40,7 +40,7 @@ sched sample 5
 
 ## 2. 先把 CPU、槽位和线程 ID 对上
 
-[Shell 命令入口](../../src/user_level/services/user_shell.rs#L14185 "fn:run_sched_sample_command")调用 [start_sample_workers](../../src/kernel_objects/scheduler.rs#L1514 "fn:start_sample_workers")。内核给每个采样线程分配 CPU 和权重。下面是从创建循环中摘出的三行。
+[Shell 命令入口](../../src/user_level/services/user_shell.rs#L14194 "fn:run_sched_sample_command")调用 [start_sample_workers](../../src/kernel_objects/scheduler.rs#L1514 "fn:start_sample_workers")。内核给每个采样线程分配 CPU 和权重。下面是从创建循环中摘出的三行。
 
 <!-- excerpt: src/kernel_objects/scheduler.rs -->
 ```rust

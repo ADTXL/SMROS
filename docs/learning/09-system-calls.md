@@ -81,7 +81,7 @@ str     x0, [sp, #0]
 
 1. 汇编的 `bl` 调用 [handle_syscall_simple](../../src/syscall/syscall_dispatch.rs#L54 "fn:handle_syscall_simple")。同文件另有一个 [handle_syscall](../../src/syscall/syscall_dispatch.rs#L27 "fn:handle_syscall") 只返回 `ENOSYS`。从汇编调用点出发，能避开这个容易混淆的相似函数。
 2. [El0SyscallGuard](../../src/syscall/uaccess.rs#L45 "struct:El0SyscallGuard") 按当前线程记录异常前的状态。内核现在运行在 EL1，仍能据此[判断请求来自 EL0](../../src/syscall/uaccess.rs#L111 "fn:el0_syscall_active")。这条路径[禁止直接按内核缓冲区处理传入的地址](../../src/syscall/linux_process_memory.rs#L2885 "fn:in_process_kernel_copy_allowed")。
-3. 分发器判断[调用号所属的接口](../../src/syscall/syscall_bridge.rs#L7 "fn:is_linux_syscall_number")。本例走 Linux 兼容路径，[with_linux_syscall_frame](../../src/syscall/linux_syscall_context.rs#L34 "fn:with_linux_syscall_frame") 暂存当前线程的帧指针、返回地址和状态。[dispatch_linux_syscall](../../src/syscall/syscall.rs#L18770 "fn:dispatch_linux_syscall") 将前两个参数交给 `sys_clone3`。
+3. 分发器判断[调用号所属的接口](../../src/syscall/syscall_bridge.rs#L7 "fn:is_linux_syscall_number")。本例走 Linux 兼容路径，[with_linux_syscall_frame](../../src/syscall/linux_syscall_context.rs#L34 "fn:with_linux_syscall_frame") 暂存当前线程的帧指针、返回地址和状态。[dispatch_linux_syscall](../../src/syscall/syscall.rs#L18826 "fn:dispatch_linux_syscall") 将前两个参数交给 `sys_clone3`。
 
 <a id="range"></a>
 
@@ -89,7 +89,7 @@ str     x0, [sp, #0]
 
 ### 3.1 先确定实际要读多少
 
-直接读 [sys_clone3](../../src/syscall/syscall.rs#L14908 "fn:sys_clone3") 的前半段。
+直接读 [sys_clone3](../../src/syscall/syscall.rs#L14964 "fn:sys_clone3") 的前半段。
 
 <!-- source: src/syscall/syscall.rs -->
 ```rust
@@ -125,7 +125,7 @@ linux_process_memory::copy_from_process(pid, args, &mut bytes[..read_size])?;
 
 ### 3.3 先查映射记录，再查页表
 
-[linux_user_range_readable](../../src/syscall/syscall.rs#L14898 "fn:linux_user_range_readable") 经 [user_range_readable](../../src/syscall/linux_process_memory.rs#L3385 "fn:user_range_readable") 进入当前进程的 [range_accessible](../../src/syscall/linux_process_memory.rs#L3885 "fn:range_accessible")。读这段代码要留意两个可能提前返回的位置。
+[linux_user_range_readable](../../src/syscall/syscall.rs#L14954 "fn:linux_user_range_readable") 经 [user_range_readable](../../src/syscall/linux_process_memory.rs#L3385 "fn:user_range_readable") 进入当前进程的 [range_accessible](../../src/syscall/linux_process_memory.rs#L3885 "fn:range_accessible")。读这段代码要留意两个可能提前返回的位置。
 
 1. **映射能连续覆盖吗？** [linux_mapping_access_range_covered](../../src/syscall/linux_process_memory_logic_shared.rs#L1162 "fn:linux_mapping_access_range_covered") 用 `checked_add` 计算结束位置，避免地址加长度溢出。它从起点沿地址递增方向推进游标，每次找权限满足要求、能覆盖当前位置的映射。相邻映射可以接力，中间有空洞就停下。本例栈映射只能覆盖到 `0x1ffff000`，剩下 24 字节没有对应映射。
 2. **页表允许读吗？** 只有上一步通过，才会按[页内剩余长度](../../src/syscall/linux_process_memory_logic_shared.rs#L1142 "fn:linux_user_copy_chunk")逐页检查。[translate_user](../../src/kernel_lowlevel/aarch64_vm_logic_shared.rs#L568 "line:pub(crate) fn translate_user(&self, vaddr: usize, write: bool) -> Option<usize> {") 检查用户地址范围、末级页表项、用户访问权限以及物理页帧是否可用。
@@ -136,7 +136,7 @@ linux_process_memory::copy_from_process(pid, args, &mut bytes[..read_size])?;
 
 实验 A 走到 [copy_from_process](../../src/syscall/linux_process_memory.rs#L1865 "fn:copy_from_process")。进程的 [copy_from_user](../../src/syscall/linux_process_memory.rs#L3872 "line:fn copy_from_user(&self, address: usize, out: &mut [u8]) -> Result<(), SysError> {") 再次检查范围，随后交给 [ARM64 地址空间](../../src/kernel_lowlevel/ARM64/user_address_space.rs#L314 "fn:copy_from_user")。底层在[校验复制范围](../../src/kernel_lowlevel/aarch64_vm_logic_shared.rs#L674 "fn:validate_copy")后，逐页翻译地址并[复制对应物理页中的字节](../../src/kernel_lowlevel/ARM64/user_address_space.rs#L82 "fn:copy_from_physical")。相邻的虚拟页可以落在不相邻的物理页上。
 
-复制完成后，`sys_clone3` 从内核局部数组 `bytes` 解析标志、栈地址、TLS 等字段。**读出参数块中的指针后，还要检查它指向的内存。** 比如，若要求把新 TID 写到 `parent_tid` 指向的位置，[sys_clone](../../src/syscall/syscall.rs#L14754 "fn:sys_clone") 还要[检查目标对齐和可写性](../../src/syscall/syscall.rs#L14887 "fn:linux_clone_tid_destination_valid")。
+复制完成后，`sys_clone3` 从内核局部数组 `bytes` 解析标志、栈地址、TLS 等字段。**读出参数块中的指针后，还要检查它指向的内存。** 比如，若要求把新 TID 写到 `parent_tid` 指向的位置，[sys_clone](../../src/syscall/syscall.rs#L14810 "fn:sys_clone") 还要[检查目标对齐和可写性](../../src/syscall/syscall.rs#L14943 "fn:linux_clone_tid_destination_valid")。
 
 ## 4. 从 Rust 的 Err 到串口的 Bad address
 

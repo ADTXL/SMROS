@@ -81,14 +81,14 @@ CPU0 沿着启动栈直接执行 [kernel_main](../../src/main.rs#L587 "fn:kernel
 
 ## 3. 一个普通函数怎样变成线程？
 
-[Shell 的创建代码](../../src/user_level/services/user_shell.rs#L15096 "fn:start_user_shell")把入口、名称和 CPU 亲和性传给调度器。
+[Shell 的创建代码](../../src/user_level/services/user_shell.rs#L15105 "fn:start_user_shell")把入口、名称和 CPU 亲和性传给调度器。
 
 <!-- source: src/user_level/services/user_shell.rs -->
 ```rust
 let thread_id = scheduler().create_thread_on_cpu(shell_thread_wrapper, "user_shell", Some(0));
 ```
 
-入口 [shell_thread_wrapper](../../src/user_level/services/user_shell.rs#L15124 "fn:shell_thread_wrapper")只创建 `UserShell` 并调用 `shell.run()`。创建线程时，内核先把这个函数地址存起来。
+入口 [shell_thread_wrapper](../../src/user_level/services/user_shell.rs#L15133 "fn:shell_thread_wrapper")只创建 `UserShell` 并调用 `shell.run()`。创建线程时，内核先把这个函数地址存起来。
 
 1. [调度器](../../src/kernel_objects/scheduler.rs#L998 "fn:create_thread_with_state_locked")寻找空闲的线程控制块（TCB），为它分配独立的线程栈。此版本 ARM64 [默认栈大小](../../src/kernel_lowlevel/ARM64/thread.rs#L28 "const:DEFAULT_STACK_SIZE")为 256 KiB。
 2. [ThreadControlBlock::init](../../src/kernel_lowlevel/ARM64/thread.rs#L270 "fn:init")填入 ID、名称、时间片和 CPU 亲和性，用栈首地址加栈大小算出栈顶。
@@ -186,7 +186,7 @@ thread_start_trampoline:
 接下来的三个步骤把请求和结果连起来。
 
 1. [异常汇编](../../src/kernel_lowlevel/ARM64/boot.rs#L552 "asm:lower_sync_a64")保存寄存器，提取 `ESR_EL1[31:26]`。异常类 `0x15` 表示 AArch64 SVC。调用 `handle_syscall_simple` 前，汇编把现场指针放入 `x0`，把调用号移到 `x1`，把原来的参数放至 `x2–x7`。所以换一个断点，寄存器的含义也跟着变。
-2. [Linux 分发分支](../../src/syscall/syscall.rs#L18796 "line:ARM64_SYS_WRITE => sys_write(args[0], args[1], args[2]),")选中 [sys_write](../../src/syscall/syscall.rs#L8688 "fn:sys_write")。这条标准输出路径检查用户缓冲区可读性，分块复制数据，交给 `linux_fd_write_bytes`，累计实际写入的字节数。
+2. [Linux 分发分支](../../src/syscall/syscall.rs#L18852 "line:ARM64_SYS_WRITE => sys_write(args[0], args[1], args[2]),")选中 [sys_write](../../src/syscall/syscall.rs#L8744 "fn:sys_write")。这条标准输出路径检查用户缓冲区可读性，分块复制数据，交给 `linux_fd_write_bytes`，累计实际写入的字节数。
 3. [返回路径](../../src/kernel_lowlevel/ARM64/boot.rs#L615 "line:str x0, [sp, #0]")把结果写回已保存的 `x0` 槽位，[恢复寄存器](../../src/kernel_lowlevel/ARM64/boot.rs#L640 "asm:restore_lower_el_frame")，执行 `eret`。这次回到 EL0 时，`x0=0xe`，即成功写入 14 字节。
 
 GDB 在返回后反汇编了两条相邻指令。

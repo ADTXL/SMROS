@@ -66,12 +66,13 @@ flowchart LR
 | Build & link layout | `make build-test` | **阻断** | AArch64 内核构建 + 链接布局检查 |
 | Cross-build | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | `advisory` | 上游 `55adfee` 基线存在跨架构编译错误 |
 | QEMU smoke test | `make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=2 SMROS_ST_TIMEOUT=300` | **阻断** | 上传 `skt-log-<sha>`（保留 14 天），结束时清理 `target/ci/skt-fxfs.img` |
-| P0-06 冷启动 | `python3 scripts/qemu_regression.py`，分两组运行 | 固定 cpu0 阻断，四核 rr 与 zx-first 暂为 `advisory` | 每个场景单独记录结果，上传 `p0-06-<sha>`，保留 14 天 |
+| P0-06 冷启动 | `python3 scripts/qemu_regression.py`，分两组运行 | 固定 cpu0 和 zx-first 阻断，四核管道压力测试 4-rr 暂为 `advisory` | 每个场景单独记录结果，上传 `p0-06-<sha>`，保留 14 天 |
+| P0-01 对象回归 | `python3 scripts/check-object-identity.py` | **阻断** | 128 轮对象操作，四核 100 轮竞争关闭，串口归入同一份冷启动报告的 `identity/` |
 | Verify clean worktree | `test -z "$(git status --porcelain)"` | 阻断 | 确保构建不污染跟踪文件 |
 
 ### P0-06 冷启动回归
 
-手动运行时，`run_skt` 同时控制 SKT 和冷启动测试。CI 复用本轮 AArch64 构建结果，每次启动 QEMU 都创建新的临时 FxFS 盘。工作流先运行固定放置组，即使其中一项失败，仍运行另一个场景和第二组。四核 rr 和首条命令仍有[已知失败](OS_BASELINE.md)，在 P0-02 和 P0-01 修复前只作提示。**即使整个作业成功，也要查看任务摘要中这两项各自的 PASS 或 FAIL。** 各组命令只要有一项失败就返回非零，不会把已知失败判为通过。
+手动运行时，`run_skt` 同时控制 SKT 和冷启动测试。CI 复用本轮 AArch64 构建结果，每次启动 QEMU 都创建新的临时 FxFS 盘。工作流先运行两个固定放置场景和 zx-first，再独立启动对象回归和 4-rr。前面的场景失败也会继续收集后面的报告。只有 4-rr 的[管道阻塞](OS_BASELINE.md)在 P0-02 修复前仍作提示。查看任务摘要时需要单独确认它的结果。
 
 本地使用已经准备好的 `kernel8.img`，也可以通过 `KERNEL_IMAGE` 指定其他镜像。复测[原始基线](OS_BASELINE.md)时使用同一份四核配置镜像。以下命令都不会重新编译。
 

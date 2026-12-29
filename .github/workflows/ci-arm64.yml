@@ -146,15 +146,19 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Cold boots on CPU0 (1 and 4 vCPUs)
+      - name: Cold boots on CPU0 and first-command ZX regression
         if: "!cancelled() && (steps.skt.outcome == 'success' || steps.skt.outcome == 'failure')"
         id: cpu0
-        run: python3 scripts/qemu_regression.py --case 1-cpu0 --case 4-cpu0 --output target/ci/p0-06
+        run: python3 scripts/qemu_regression.py --case 1-cpu0 --case 4-cpu0 --case zx-first --output target/ci/p0-06
 
-      - name: Cold boots for P0-02 and P0-01 (advisory until fixed)
+      - name: Verify P0-01 object transfers, cross-CPU closes and resource counts
+        if: "!cancelled() && (steps.cpu0.outcome == 'success' || steps.cpu0.outcome == 'failure')"
+        run: python3 scripts/check-object-identity.py --output target/ci/p0-06/identity
+
+      - name: Cross-CPU pipe stress for P0-02 (advisory until fixed)
         if: "!cancelled() && (steps.cpu0.outcome == 'success' || steps.cpu0.outcome == 'failure')"
         continue-on-error: true
-        run: python3 scripts/qemu_regression.py --case 4-rr --case zx-first --output target/ci/p0-06
+        run: python3 scripts/qemu_regression.py --case 4-rr --output target/ci/p0-06
 
       - name: Upload cold boot reports and timeout snapshots
         if: always() && (steps.cpu0.outcome == 'success' || steps.cpu0.outcome == 'failure')

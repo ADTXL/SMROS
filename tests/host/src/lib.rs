@@ -15507,6 +15507,51 @@ mod cap_koid {
         "/../../src/kernel_objects/cap_logic_shared.rs"
     ));
 
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../src/kernel_objects/cap_ids.rs"
+    ));
+
+    #[test]
+    fn object_keys_share_one_frontier_and_exhaust_without_wrapping() {
+        let ids = AtomicU64::new(KOID_FIRST);
+        for round in 0..100 {
+            let vmo = take_object_key(&ids).unwrap();
+            let event = take_object_key(&ids).unwrap();
+            assert_eq!(vmo, KOID_FIRST as u32 + 2 * round);
+            assert_eq!(event, vmo + 1);
+        }
+        for start in [KOID_FIRST - 1, KOID_EXHAUSTED, u64::MAX] {
+            let invalid = AtomicU64::new(start);
+            assert_eq!(take_object_key(&invalid), None);
+            assert_eq!(invalid.load(Ordering::Acquire), start);
+        }
+    }
+
+    #[test]
+    fn concurrent_issuers_share_the_last_keys() {
+        let ids = AtomicU64::new(KOID_EXHAUSTED - 511);
+        let mut keys = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..128)
+                            .filter_map(|_| take_object_key(&ids))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        keys.sort_unstable();
+        assert_eq!(keys, (u32::MAX - 511..u32::MAX).collect::<Vec<_>>());
+        assert_eq!(take_object_key(&ids), None);
+        assert_eq!(ids.load(Ordering::Acquire), KOID_EXHAUSTED);
+    }
+
     #[test]
     fn f1_koid_keys_do_not_collide_or_alias_encoded_handles() {
         let parent = smros_cap_koid_step_body!(KOID_FIRST).unwrap();

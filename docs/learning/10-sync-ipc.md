@@ -150,31 +150,31 @@ IPC 是进程间通信。第七课的[父子进程共享页](07-mmu-virtual-memo
 
 看 [n6_pipe_smoke 的 reader](../../tests/guest/n6_pipe_smoke.c#L38 "line:static void *reader(void *arg) {")。工作线程先通过另一根管道通知主线程自己准备好了，然后从空管道读一个字节。主线程稍后写入字符 `w`。
 
-- **读端。** [linux_fd_read_bytes](../../src/syscall/syscall.rs#L8518 "fn:linux_fd_read_bytes") 对阻塞式管道读到 `ErrShouldWait` 后，调用 [park_read_waiter](../../src/kernel_objects/compat.rs#L399 "fn:park_read_waiter")。登记时会再检查队列是否为空。若数据已经到达，就无需登记。线程恢复执行后回到循环，再读一次。
-- **写端。** [linux_fd_write_bytes](../../src/syscall/syscall.rs#L8467 "fn:linux_fd_write_bytes") 先放入字节，再[取出等待读者](../../src/kernel_objects/compat.rs#L437 "fn:take_queued_waiter")，调用 `wake_or_post_token`。
+- **读端。** [linux_fd_read_bytes](../../src/syscall/syscall.rs#L8574 "fn:linux_fd_read_bytes") 对阻塞式管道读到 `ErrShouldWait` 后，调用 [park_read_waiter](../../src/kernel_objects/compat.rs#L390 "fn:park_read_waiter")。登记时会再检查队列是否为空。若数据已经到达，就无需登记。线程恢复执行后回到循环，再读一次。
+- **写端。** [linux_fd_write_bytes](../../src/syscall/syscall.rs#L8523 "fn:linux_fd_write_bytes") 先放入字节，再[取出等待读者](../../src/kernel_objects/compat.rs#L428 "fn:take_queued_waiter")，调用 `wake_or_post_token`。
 - **关闭。** [eof_reader](../../tests/guest/n6_pipe_smoke.c#L48 "line:static void *eof_reader(void *arg) {") 等待另一根空管道。写端关闭后，读取返回 0，表示到达文件末尾。能让等待结束的事件还包括对端关闭。
 
 这与抢锁时的循环相似。调度器能让线程继续执行，究竟读到了数据、遇到了关闭，还是得继续等，由读操作自己判断。
 
 ### 3.2 Channel 的两个端点怎样收发消息？
 
-[sys_channel_create](../../src/kernel_objects/channel.rs#L523 "fn:sys_channel_create") 创建一对端点。对照 [write_owned](../../src/kernel_objects/channel.rs#L196 "fn:write_owned")，从端点 0 发出的消息进入端点 1 的队列，反向同理。
+[sys_channel_create](../../src/kernel_objects/channel.rs#L517 "fn:sys_channel_create") 创建一对端点。对照 [write_owned](../../src/kernel_objects/channel.rs#L195 "fn:write_owned")，从端点 0 发出的消息进入端点 1 的队列，反向同理。
 
 ```text
 端点 0 写入 → queue1 → 端点 1 读取
 端点 0 读取 ← queue0 ← 端点 1 写入
 ```
 
-[sys_channel_write](../../src/kernel_objects/channel.rs#L632 "fn:sys_channel_write") 取出要发送的字节和句柄。[get_signal_state](../../src/kernel_objects/channel.rs#L298 "fn:get_signal_state") 根据本端接收队列是否为空等条件计算信号。[sys_channel_read](../../src/kernel_objects/channel.rs#L562 "fn:sys_channel_read") 先看队首，再决定如何处理。
+[sys_channel_write](../../src/kernel_objects/channel.rs#L626 "fn:sys_channel_write") 取出要发送的字节和句柄。[get_signal_state](../../src/kernel_objects/channel.rs#L297 "fn:get_signal_state") 根据本端接收队列是否为空等条件计算信号。[sys_channel_read](../../src/kernel_objects/channel.rs#L556 "fn:sys_channel_read") 先看队首，再决定如何处理。
 
 | 读时遇到的情况 | 本版 SMROS 的处理 |
 | --- | --- |
 | 队列为空 | 返回 `ErrShouldWait` |
 | 接收区容量不够 | 返回 `ErrOutOfRange`，消息仍在队首 |
 | 容量足够 | 取出整条消息，离开持锁区后向用户缓冲区复制 |
-| 取出后复制失败 | 尝试用 [restore_message](../../src/kernel_objects/channel.rs#L416 "fn:restore_message") 放回队首。该操作也有失败条件，例如队列已满 |
+| 取出后复制失败 | 尝试用 [restore_message](../../src/kernel_objects/channel.rs#L410 "fn:restore_message") 放回队首。该操作也有失败条件，例如队列已满 |
 
-**可读信号、等待接口和线程阻塞要分开看。** 当前 [sys_object_wait_one](../../src/syscall/syscall.rs#L16603 "fn:sys_object_wait_one") 查询信号和等待权限。在权限满足时，信号匹配或 `deadline != 0` 都可返回成功，未匹配且期限为 0 才返回超时。这个函数没有像管道那样登记等待者并切换线程。不能据此认为 Channel 已实现完整的阻塞等待语义。
+**可读信号、等待接口和线程阻塞要分开看。** 当前 [sys_object_wait_one](../../src/syscall/syscall.rs#L16659 "fn:sys_object_wait_one") 查询信号和等待权限。在权限满足时，信号匹配或 `deadline != 0` 都可返回成功，未匹配且期限为 0 才返回超时。这个函数没有像管道那样登记等待者并切换线程。不能据此认为 Channel 已实现完整的阻塞等待语义。
 
 <a id="lab"></a>
 
@@ -326,7 +326,7 @@ PIPESMOKE ok
 run /shared/n6_zx_smoke.elf
 ```
 
-[run_round](../../tests/guest/n6_zx_smoke.c#L79 "line:static void run_round(void) {") 先写入 16 字节，故意用地址 1 接收，再换成有效缓冲区重试。它使用 SMROS 的 Zircon 兼容接口，[分发器](../../src/syscall/syscall.rs#L19039 "fn:dispatch_zircon_syscall") 把读成功时的实际字节数返回给调用者。此样例的 `x8` 为 1023 时是写，1021 时是读，1006 时是关闭句柄。
+[run_round](../../tests/guest/n6_zx_smoke.c#L82 "line:static void run_round(int event_first) {") 先写入 16 字节，故意用地址 1 接收，再换成有效缓冲区重试。它使用 SMROS 的 Zircon 兼容接口，[分发器](../../src/syscall/syscall.rs#L19095 "fn:dispatch_zircon_syscall") 把读成功时的实际字节数返回给调用者。此样例的 `x8` 为 1023 时是写，1021 时是读，1006 时是关闭句柄。
 
 ```gdb
 set pagination off
@@ -367,9 +367,9 @@ quit
 | 端点 1 第一次读 | 句柄 `0x40000402`，目的地址 `0x1`，返回 `-10`（`ErrInvalidArgs`） |
 | 同一端点重试 | 目的地址 `0x10020050`，返回 `0x10`，16 字节与发送端一致，字符串为 `n6-zx-smoke` |
 
-两次读取之间没有再次发送。第一次读时，[参数初检](../../src/syscall/syscall_logic_shared.rs#L70 "line:macro_rules! smros_syscall_user_buffer_valid_body {") 允许非空指针 1 通过，向用户内存[写入消息](../../src/syscall/syscall.rs#L5884 "fn:zx_write_user_bytes")时失败。对照第 3 节的恢复路径，可以解释为什么第二次仍能读到原消息。
+两次读取之间没有再次发送。第一次读时，[参数初检](../../src/syscall/syscall_logic_shared.rs#L70 "line:macro_rules! smros_syscall_user_buffer_valid_body {") 允许非空指针 1 通过，向用户内存[写入消息](../../src/syscall/syscall.rs#L5940 "fn:zx_write_user_bytes")时失败。对照第 3 节的恢复路径，可以解释为什么第二次仍能读到原消息。
 
-**实测限制。** 这份镜像的 Channel 读写和重试已观察到，完整的 `n6_zx_smoke` 在后续 `ZXSMOKE FAIL step=20` 处退出，退出码 1。无 GDB 时也复现。第 20 步是[关闭](../../src/syscall/syscall.rs#L16452 "fn:sys_handle_close")最初创建的 VMO 句柄，本次句柄为 `0x40000400`，返回 `-14`。按 [ZxError](../../src/kernel_objects/types.rs#L460 "enum:ZxError") 解释为 `ErrNotFound`。上一课 Linux 路径中的 `-14` 则表示 `EFAULT`。[第十一课的追踪记录](11-kernel-objects.md#failure)解释了为什么原句柄会失效。
+**历史实测限制。** 以下是修复前的镜像记录。[P0-01 的改动与复测方法](11-kernel-objects.md#identity-fix)单独记录。这份镜像的 Channel 读写和重试已观察到，完整的 `n6_zx_smoke` 在后续 `ZXSMOKE FAIL step=20` 处退出，退出码 1。无 GDB 时也复现。第 20 步是[关闭](../../src/syscall/syscall.rs#L16508 "fn:sys_handle_close")最初创建的 VMO 句柄，本次句柄为 `0x40000400`，返回 `-14`。按 [ZxError](../../src/kernel_objects/types.rs#L460 "enum:ZxError") 解释为 `ErrNotFound`。上一课 Linux 路径中的 `-14` 则表示 `EFAULT`。[第十一课的追踪记录](11-kernel-objects.md#failure)解释了为什么原句柄会失效。
 
 ## 8. 用三个问题自测
 

@@ -182,7 +182,7 @@ return self.base_pfn.checked_add(page_index as u64);
 
 试想 T9 在自己的退出函数里立即释放这块栈。分配器可能把它交给新线程，而 T9 还在用相同的内存保存局部变量和返回地址。SMROS 为此把退出和释放分开。
 
-1. [smp_worker](../../src/user_level/services/user_shell.rs#L13850 "fn:smp_worker") 完成工作后调用 [finish_current_without_stack_free](../../src/kernel_objects/scheduler.rs#L2519 "fn:finish_current_without_stack_free")。[终止逻辑](../../src/kernel_objects/scheduler.rs#L1255 "fn:terminate_thread_locked")对当前线程或仍在远端 CPU 上的线程先标记 `Terminated`，保留栈。已离开 CPU 的非当前线程有直接回收路径。
+1. [smp_worker](../../src/user_level/services/user_shell.rs#L13859 "fn:smp_worker") 完成工作后调用 [finish_current_without_stack_free](../../src/kernel_objects/scheduler.rs#L2519 "fn:finish_current_without_stack_free")。[终止逻辑](../../src/kernel_objects/scheduler.rs#L1255 "fn:terminate_thread_locked")对当前线程或仍在远端 CPU 上的线程先标记 `Terminated`，保留栈。已离开 CPU 的非当前线程有直接回收路径。
 2. [切换前](../../src/kernel_objects/scheduler.rs#L1569 "fn:defer_terminated_thread_before_switch")记录待回收的线程 ID。[context_switch](../../src/kernel_lowlevel/ARM64/context_switch.S#L34 "asm:context_switch") 保存旧现场，清除旧 `on_cpu`，再恢复新线程的栈和寄存器。**清零的那条指令执行时，SP 还没换。**
 3. [延迟回收函数](../../src/kernel_objects/scheduler.rs#L1577 "fn:reap_deferred_thread_for_cpu")通过 [confirm_after_switch](../../src/kernel_objects/scheduler_logic_shared.rs#L415 "fn:confirm_after_switch") 检查待回收 ID 与当前线程不同，再取出记录，复查 `on_cpu`。若仍为 1，就重新登记等待。符合条件后，先处理关联的延迟地址空间，再归还旧栈、撤销预算登记并重置线程槽位。
 4. [dealloc](../../src/main.rs#L509 "fn:dealloc") 从指针前的块头找回实际分配范围，[insert_free_block](../../src/main.rs#L384 "fn:insert_free_block") 按地址顺序插回空闲链表，合并相邻空闲块。这样能减少碎片，但隔着在用块的两段空闲空间仍无法合成一块。

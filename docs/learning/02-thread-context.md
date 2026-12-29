@@ -31,9 +31,9 @@ status: verified
 sched sample 1
 ```
 
-`1` 表示申请创建一个采样线程。加上正在执行命令的 Shell，正好有两个我们想观察的线程。实验使用 4 个 vCPU。Shell [绑定 CPU0](../../src/user_level/services/user_shell.rs#L15096 "fn:start_user_shell")，调度器[按槽位分配采样线程](../../src/kernel_objects/scheduler.rs#L1514 "fn:start_sample_workers")，第一个槽位的 `0 % online_cpus` 也是 0。两者在同一颗 CPU 上轮流执行。
+`1` 表示申请创建一个采样线程。加上正在执行命令的 Shell，正好有两个我们想观察的线程。实验使用 4 个 vCPU。Shell [绑定 CPU0](../../src/user_level/services/user_shell.rs#L15105 "fn:start_user_shell")，调度器[按槽位分配采样线程](../../src/kernel_objects/scheduler.rs#L1514 "fn:start_sample_workers")，第一个槽位的 `0 % online_cpus` 也是 0。两者在同一颗 CPU 上轮流执行。
 
-> 用新启动的实验虚拟机操作。[这条命令](../../src/user_level/services/user_shell.rs#L14185 "fn:run_sched_sample_command")会清理已有的 `sched_sample` 线程，创建新一批采样线程时会清空调度跟踪记录。不要在需要保留上一轮跟踪数据时执行。
+> 用新启动的实验虚拟机操作。[这条命令](../../src/user_level/services/user_shell.rs#L14194 "fn:run_sched_sample_command")会清理已有的 `sched_sample` 线程，创建新一批采样线程时会清空调度跟踪记录。不要在需要保留上一轮跟踪数据时执行。
 
 下面是这次观察到的顺序。每一列代表一块独立的线程栈，时间向下。
 
@@ -54,7 +54,7 @@ cmd_sched                                  刚创建，尚未执行
                                              继续下一轮工作
 ```
 
-A 在 [wait_guest_progress](../../src/user_level/services/user_shell.rs#L13827 "fn:wait_guest_progress") 中等待工作完成。这里的“等”有具体含义。[wait_for_progress](../../src/kernel_objects/scheduler.rs#L2769 "fn:wait_for_progress") 发现本核还有可运行线程时，会主动调用 `schedule()`。A 在这次切换中仍可再次被选中。
+A 在 [wait_guest_progress](../../src/user_level/services/user_shell.rs#L13836 "fn:wait_guest_progress") 中等待工作完成。这里的“等”有具体含义。[wait_for_progress](../../src/kernel_objects/scheduler.rs#L2769 "fn:wait_for_progress") 发现本核还有可运行线程时，会主动调用 `schedule()`。A 在这次切换中仍可再次被选中。
 
 B 的入口是 [sched_sample_worker](../../src/kernel_objects/scheduler.rs#L526 "fn:sched_sample_worker")。它做一小段计算后调用 [poll_runnable](../../src/kernel_objects/scheduler.rs#L2750 "fn:poll_runnable")，有其他本地工作时也会主动进入调度器。两条调用路径在 [schedule_on_cpu](../../src/kernel_objects/scheduler.rs#L2895 "fn:schedule_on_cpu") 汇合。
 

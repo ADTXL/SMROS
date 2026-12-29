@@ -24,7 +24,7 @@ lab14               2        0  stopped   18        1000  80  8192     never  19
 
 - **谁在运行 SMROS？** 学习首页的 QEMU 提供了 4 个虚拟 CPU。前十三课观察到的 SMROS 代码实际运行在这些 CPU 上。
 - **谁在管理 `lab14`？** SMROS 用 [HypervisorObject](../../src/kernel_objects/hypervisor.rs#L213 "struct:HypervisorObject") 管理 VM 记录、资源和生命周期。这次配置没有客体内核，`vm -c` 创建了 vCPU 句柄，未进入客体执行。
-- **如果配置了 Linux 内核呢？** [cmd_vm](../../src/user_level/services/user_shell.rs#L14221 "fn:cmd_vm") 还会通过 [vm_host::launch](../../src/user_level/services/vm_host.rs#L525 "fn:launch") 请求宿主机上的[启动服务](../../scripts/smros-vm-launcher.py#L213 "line:def launch_qemu(values: dict[str, str]) -> str:") 另起 QEMU 进程。这个分支只做源码对照。本课不启动该服务，`HostPID` 为 0。
+- **如果配置了 Linux 内核呢？** [cmd_vm](../../src/user_level/services/user_shell.rs#L14230 "fn:cmd_vm") 还会通过 [vm_host::launch](../../src/user_level/services/vm_host.rs#L525 "fn:launch") 请求宿主机上的[启动服务](../../scripts/smros-vm-launcher.py#L213 "line:def launch_qemu(values: dict[str, str]) -> str:") 另起 QEMU 进程。这个分支只做源码对照。本课不启动该服务，`HostPID` 为 0。
 
 <a id="vcpu"></a>
 
@@ -84,14 +84,14 @@ VM B    VA 0x00401234  ──→  IPA 0x40001234  ──→  PA 0x98001234
 
 ## 3. 回到 SMROS，`vm -c` 实际创建了什么？
 
-沿着 [cmd_vm](../../src/user_level/services/user_shell.rs#L14221 "fn:cmd_vm") → [start_vm](../../src/kernel_objects/hypervisor.rs#L240 "fn:start_vm") → [create_guest_resources](../../src/kernel_objects/hypervisor.rs#L417 "fn:create_guest_resources") 阅读。首次启动 `lab14` 时，[解析 XML](../../src/kernel_objects/hypervisor.rs#L495 "fn:parse_vm_config") 得到 8 MiB 内存、1000 µs 时间片和优先级 80。内核先[创建进程记录](../../src/kernel_lowlevel/memory.rs#L687 "fn:create_vm_process")，再依次完成下表中的操作。
+沿着 [cmd_vm](../../src/user_level/services/user_shell.rs#L14230 "fn:cmd_vm") → [start_vm](../../src/kernel_objects/hypervisor.rs#L240 "fn:start_vm") → [create_guest_resources](../../src/kernel_objects/hypervisor.rs#L417 "fn:create_guest_resources") 阅读。首次启动 `lab14` 时，[解析 XML](../../src/kernel_objects/hypervisor.rs#L495 "fn:parse_vm_config") 得到 8 MiB 内存、1000 µs 时间片和优先级 80。内核先[创建进程记录](../../src/kernel_lowlevel/memory.rs#L687 "fn:create_vm_process")，再依次完成下表中的操作。
 
 | 操作 | 本次结果 | 它代表什么 |
 | --- | --- | --- |
-| [sys_guest_create](../../src/syscall/syscall.rs#L17704 "fn:sys_guest_create") | Guest `0x80000000`，VMAR `0x1001` | 创建兼容对象，并建立从 0 开始、上限为 4 GiB 的地址区域 |
-| [sys_vmo_create_sparse](../../src/syscall/syscall.rs#L14014 "fn:sys_vmo_create_sparse") | VMO `0x1002`，大小 `0x800000` | 用稀疏 VMO 描述内存 |
-| [sys_vmar_map](../../src/syscall/syscall.rs#L14429 "fn:sys_vmar_map") | `memory_base = 0` | 把这段 VMO 登记到 VMAR 内的空闲区间 |
-| [sys_vcpu_create](../../src/syscall/syscall.rs#L17763 "fn:sys_vcpu_create") | vCPU `0x80000001`，入口参数 0 | 创建兼容对象，把入口值写到对象的 [state_value](../../src/kernel_objects/compat.rs#L211 "fn:set_state_value") |
+| [sys_guest_create](../../src/syscall/syscall.rs#L17760 "fn:sys_guest_create") | Guest `0x80000000`，VMAR `0x1001` | 创建兼容对象，并建立从 0 开始、上限为 4 GiB 的地址区域 |
+| [sys_vmo_create_sparse](../../src/syscall/syscall.rs#L14070 "fn:sys_vmo_create_sparse") | VMO `0x1002`，大小 `0x800000` | 用稀疏 VMO 描述内存 |
+| [sys_vmar_map](../../src/syscall/syscall.rs#L14485 "fn:sys_vmar_map") | `memory_base = 0` | 把这段 VMO 登记到 VMAR 内的空闲区间 |
+| [sys_vcpu_create](../../src/syscall/syscall.rs#L17819 "fn:sys_vcpu_create") | vCPU `0x80000001`，入口参数 0 | 创建兼容对象，把入口值写到对象的 [state_value](../../src/kernel_objects/compat.rs#L202 "fn:set_state_value") |
 
 这些结果都进入 [VmRecord](../../src/kernel_objects/hypervisor.rs#L85 "struct:VmRecord")。`vm -s` 和 `ps -a` 可以从记录中读到它们。下面挑三个最容易误解的字段追到源码。
 
@@ -116,7 +116,7 @@ pfns.resize(page_count, None);
 
 ### 停掉 VM，为什么还有 18%？
 
-[print_vm_status](../../src/user_level/services/user_shell.rs#L14385 "fn:print_vm_status") 调用 [cpu_usage_percent](../../src/kernel_objects/hypervisor.rs#L159 "fn:cpu_usage_percent")。当运行时间非零、参数在本课取值范围内时，[计算公式](../../src/kernel_objects/hypervisor_logic_shared.rs#L32 "line:macro_rules! smros_hypervisor_cpu_usage_percent_body {") 可以简化为下面两行。第二行是另一次冷启动，只改了优先级。
+[print_vm_status](../../src/user_level/services/user_shell.rs#L14394 "fn:print_vm_status") 调用 [cpu_usage_percent](../../src/kernel_objects/hypervisor.rs#L159 "fn:cpu_usage_percent")。当运行时间非零、参数在本课取值范围内时，[计算公式](../../src/kernel_objects/hypervisor_logic_shared.rs#L32 "line:macro_rules! smros_hypervisor_cpu_usage_percent_body {") 可以简化为下面两行。第二行是另一次冷启动，只改了优先级。
 
 ```text
 优先级 80    1000 × (100 + 80) / 10000 = 18
@@ -292,7 +292,7 @@ PID  VM     State    IPA Range     PA   Guest       VMAR    VMO     VCPU        
 
 ## 7. 实验 C　让同一个 resume 断点真正命中
 
-实验 B 的计数是 0，怎么排除断点位置写错了？换一个明确调用 [sys_vcpu_resume](../../src/syscall/syscall.rs#L17781 "fn:sys_vcpu_resume") 的入口。[testsc](../../src/user_level/services/user_shell.rs#L1009 "fn:cmd_test_syscall") 的 Hypervisor 测试会另外创建 vCPU，给一个 48 字节的数组填满 `0xff`，再调用该函数。
+实验 B 的计数是 0，怎么排除断点位置写错了？换一个明确调用 [sys_vcpu_resume](../../src/syscall/syscall.rs#L17837 "fn:sys_vcpu_resume") 的入口。[testsc](../../src/user_level/services/user_shell.rs#L1009 "fn:cmd_test_syscall") 的 Hypervisor 测试会另外创建 vCPU，给一个 48 字节的数组填满 `0xff`，再调用该函数。
 
 ```gdb
 set pagination off
@@ -347,7 +347,7 @@ pub fn sys_vcpu_resume(handle: u32, user_packet: usize) -> ZxResult {
 }
 ```
 
-源码解释了整段数据的变化。这里校验对象类型和缓冲区，清零输出包，随后返回。函数中没有恢复客体寄存器和进入客体的步骤。同样，[sys_vcpu_interrupt](../../src/syscall/syscall.rs#L17794 "fn:sys_vcpu_interrupt") 记录中断向量，[sys_vcpu_read_state](../../src/syscall/syscall.rs#L17808 "fn:sys_vcpu_read_state") 清零输出缓冲区，[sys_vcpu_write_state](../../src/syscall/syscall.rs#L17831 "fn:sys_vcpu_write_state") 记录状态类型。这些接口能用来学习对象和参数校验，不能用来测量硬件 vCPU 切换开销。
+源码解释了整段数据的变化。这里校验对象类型和缓冲区，清零输出包，随后返回。函数中没有恢复客体寄存器和进入客体的步骤。同样，[sys_vcpu_interrupt](../../src/syscall/syscall.rs#L17850 "fn:sys_vcpu_interrupt") 记录中断向量，[sys_vcpu_read_state](../../src/syscall/syscall.rs#L17864 "fn:sys_vcpu_read_state") 清零输出缓冲区，[sys_vcpu_write_state](../../src/syscall/syscall.rs#L17887 "fn:sys_vcpu_write_state") 记录状态类型。这些接口能用来学习对象和参数校验，不能用来测量硬件 vCPU 切换开销。
 
 ## 8. 用三个问题自测
 

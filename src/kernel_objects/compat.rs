@@ -10,12 +10,12 @@
 
 use super::{
     default_rights_for_object, object_logic, rights_are_valid, HandleValue, ObjectType, ZxError,
-    ZxResult, INVALID_HANDLE,
+    ZxResult,
 };
+use crate::kernel_objects::cap::alloc_object_key;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-const COMPAT_HANDLE_START: u32 = 0x8000_0000;
 // Linux descriptors are backed by compatibility objects. Keep enough object
 // slots for a full per-process descriptor table plus kernel-side objects that
 // remain live during a POSIX test.
@@ -62,30 +62,20 @@ impl CompatObject {
 
 pub struct CompatObjectTable {
     objects: Vec<CompatObject>,
-    next_handle: u32,
 }
 
 impl CompatObjectTable {
     pub const fn new() -> Self {
         Self {
             objects: Vec::new(),
-            next_handle: COMPAT_HANDLE_START,
         }
     }
 
-    fn alloc_handle(&mut self) -> Option<HandleValue> {
-        if self.next_handle == INVALID_HANDLE {
-            return None;
-        }
-
-        let handle = self.next_handle;
-        self.next_handle = self.next_handle.checked_add(1)?;
-
-        if object_logic::handle_is_valid(handle, INVALID_HANDLE) {
-            Some(HandleValue(handle))
-        } else {
-            None
-        }
+    pub(crate) fn event_count(&self) -> usize {
+        self.objects
+            .iter()
+            .filter(|object| object.obj_type == ObjectType::Event && !object.closed)
+            .count()
     }
 
     pub fn create(&mut self, obj_type: ObjectType) -> ZxResult<HandleValue> {
@@ -119,17 +109,18 @@ impl CompatObjectTable {
             return Err(ZxError::ErrNoMemory);
         }
 
-        let handle = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
+        let handle = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
         let mut object = CompatObject::new(handle, obj_type, None, rights);
         object.options = options;
         self.objects.push(object);
-        let user = match crate::syscall::publish_created_handle(handle.0, obj_type) {
-            Ok(user) => user,
-            Err(error) => {
-                self.objects.pop();
-                return Err(error);
-            }
-        };
+        let user =
+            match crate::syscall::publish_created_handle_with_rights(handle.0, obj_type, rights) {
+                Ok(user) => user,
+                Err(error) => {
+                    self.objects.pop();
+                    return Err(error);
+                }
+            };
         Ok(HandleValue(user))
     }
 
@@ -144,8 +135,8 @@ impl CompatObjectTable {
             return Err(ZxError::ErrNoMemory);
         }
 
-        let left = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
-        let right = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
+        let left = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
+        let right = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
         let rights = default_rights_for_object(obj_type);
         self.objects
             .push(CompatObject::new(left, obj_type, Some(right), rights));

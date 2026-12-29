@@ -13754,6 +13754,7 @@ fn cmd_cap(ctx: &mut ShellContext, args: &[&str]) {
         return;
     }
     let report = crate::syscall::cap_audit_all();
+    let (vmos, events, channels, signals) = crate::syscall::cap_object_counts();
     ctx.serial.write_str("cap audit result=");
     ctx.serial
         .write_str(if report.violations == 0 { "PASS" } else { "FAIL" });
@@ -13781,6 +13782,14 @@ fn cmd_cap(ctx: &mut ShellContext, args: &[&str]) {
     print_usize(&mut ctx.serial, report.unreferenced);
     ctx.serial.write_str(" dangling_objects=");
     print_usize(&mut ctx.serial, report.dangling_objects);
+    ctx.serial.write_str(" vmos=");
+    print_usize(&mut ctx.serial, vmos);
+    ctx.serial.write_str(" events=");
+    print_usize(&mut ctx.serial, events);
+    ctx.serial.write_str(" channels=");
+    print_usize(&mut ctx.serial, channels);
+    ctx.serial.write_str(" signals=");
+    print_usize(&mut ctx.serial, signals);
     ctx.serial.write_str(" ticks=");
     print_usize(&mut ctx.serial, report.ticks as usize);
     ctx.serial.write_str("\n");

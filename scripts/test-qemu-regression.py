@@ -3,6 +3,7 @@
 
 import json
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -55,6 +56,27 @@ class ParseTests(unittest.TestCase):
         serial = "Online CPUs: 4/4\nZXSMOKE begin\nZXSMOKE ok rounds=64\n" + GOOD[GOOD.index("run:"):]
         self.assertEqual(runner.analyze("zx-first", serial, 0)["status"], "PASS")
         self.assertEqual(runner.analyze("zx-first", serial.replace("64", "640"), 0)["status"], "FAIL")
+
+
+class IdentityLogTests(unittest.TestCase):
+    def test_resource_and_stale_handle_gate(self):
+        gate = runpy.run_path(str(runner.ROOT / "scripts/check-object-identity.py"))
+        audit = ("cap audit result=PASS cpu=0 live=3 zombie=0 revoked=0 free=9 retired=0 "
+                 "tables=checked slots=3 violations=0 unreferenced=0 dangling_objects=0 "
+                 "vmos=0 events=0 channels=0 signals=0")
+        exit_ok = "run: process finished\n  exit code: 0 (success)"
+        serial = "\n".join(["Online CPUs: 4/4", audit, "CASE channel-transfer-dup RESULT PASS rejected-intact",
+                            "ZXSMOKE ok rounds=64", exit_ok, "ZXSMOKE ok rounds=64", exit_ok,
+                            "scheduler place set to rr", "SMP7 handle PASS wins=1 rounds=100 cpus_mask=15",
+                            exit_ok, audit])
+        self.assertEqual(gate["check"](serial)["live"], 3)
+        for before, after in [("signals=0", "signals=1"), ("tables=checked", "tables=skipped"),
+                              ("cpus_mask=15", "cpus_mask=1"), ("CPUs: 4/", "CPUs: 1/"),
+                              ("set to rr", "set to cpu0"), ("wins=1", "wins=2"), ("rounds=100", "rounds=99"),
+                              ("rejected-intact", "unexpected"), ("violations=0", "violations=1"),
+                              ("exit code: 0", "exit code: 1"), ("events=0", "events=1")]:
+            with self.subTest(mutation=after), self.assertRaises(ValueError):
+                gate["check"](serial.replace(before, after, 1))
 
 
 class ColdBootTests(unittest.TestCase):

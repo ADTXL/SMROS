@@ -221,9 +221,13 @@ chapters:
       - src/kernel_objects/cap.rs
       - src/kernel_objects/cap_arena.rs
       - src/kernel_objects/cap_arena_logic_shared.rs
+      - src/kernel_objects/cap_ids.rs
       - src/kernel_objects/cap_logic_shared.rs
       - src/kernel_objects/channel.rs
       - src/kernel_objects/compat.rs
+      - src/kernel_objects/fifo.rs
+      - src/kernel_objects/port.rs
+      - src/kernel_objects/socket.rs
       - src/kernel_objects/object_logic.rs
       - src/kernel_objects/object_logic_shared.rs
       - src/kernel_objects/types.rs
@@ -240,6 +244,8 @@ chapters:
       - src/user_level/services/run_elf.rs
       - src/user_level/services/user_shell.rs
       - tests/guest/n6_zx_smoke.c
+      - tests/guest/s7_handle_race.c
+      - scripts/check-object-identity.py
       - host_shared/lib/ld-linux-aarch64.so.1
   - document: 12-file-system.md
     sources:

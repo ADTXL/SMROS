@@ -10,6 +10,8 @@
 enum {
   SYS_HANDLE_CLOSE = ZX(6),
   SYS_HANDLE_DUP = ZX(8),
+  SYS_OBJECT_WAIT_ONE = ZX(10),
+  SYS_OBJECT_SIGNAL = ZX(13),
   SYS_CHANNEL_CREATE = ZX(20),
   SYS_CHANNEL_READ = ZX(21),
   SYS_CHANNEL_WRITE = ZX(23),
@@ -24,6 +26,7 @@ enum {
   LNX_EXIT = 93,
 };
 #define RIGHT_SAME 0x80000000u
+#define USER0 (1u << 24)
 #define ROUNDS 64
 
 static inline uint64_t sc(uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2,
@@ -76,7 +79,12 @@ static void fail(unsigned step) {
 static volatile int32_t g_futex = 7;
 static char g_msg[64] = "n6-zx-smoke", g_out[64];
 
-static void run_round(void) {
+static void run_round(int event_first) {
+  uint64_t ev = 0;
+  if (event_first) {
+    ev = sc(SYS_EVENT_CREATE, 0, 0, 0, 0, 0, 0);
+    CHECK(11, ev);
+  }
   uint64_t vmo = sc(SYS_VMO_CREATE, 4096, 1, 0, 0, 0, 0);
   CHECK(1, vmo);
   CHECK(2, sc(SYS_VMO_WRITE, (uint32_t)vmo, (uint64_t)g_msg, 8, 0, 0, 0));
@@ -97,13 +105,21 @@ static void run_round(void) {
   CHECK(9, sc(SYS_CHANNEL_READ, ch1, 0, (uint64_t)g_out, 16, 0, 0));
   for (int i = 0; i < 11; i++) if (g_out[i] != g_msg[i]) fail(10);
 
-  uint64_t ev = sc(SYS_EVENT_CREATE, 0, 0, 0, 0, 0, 0);
-  CHECK(11, ev);
+  if (!event_first) {
+    ev = sc(SYS_EVENT_CREATE, 0, 0, 0, 0, 0, 0);
+    CHECK(11, ev);
+  }
+  if (ev == vmo) fail(22);
+  CHECK(23, sc(SYS_OBJECT_SIGNAL, ev, 0, USER0, 0, 0, 0));
   uint32_t hin = (uint32_t)ev, hout = 0;
   CHECK(12, sc(SYS_CHANNEL_WRITE, ch0, 0, (uint64_t)g_msg, 8, (uint64_t)&hin, 1));
   CHECK(13, sc(SYS_CHANNEL_READ, ch1, 0, (uint64_t)g_out, 8, (uint64_t)&hout, 1));
   if (hout == 0) fail(14);
+  if (hout == hin || !is_err(sc(SYS_HANDLE_CLOSE, hin, 0, 0, 0, 0, 0))) fail(24);
+  uint64_t pending = sc(SYS_OBJECT_WAIT_ONE, hout, USER0, 0, 0, 0, 0);
+  if (is_err(pending) || !(pending & USER0)) fail(25);
   CHECK(15, sc(SYS_HANDLE_CLOSE, hout, 0, 0, 0, 0, 0));
+  if (sc(SYS_VMO_GET_SIZE, vmo, 0, 0, 0, 0, 0) != 8192) fail(26);
 
   CHECK(16, sc(SYS_FUTEX_WAKE, (uint64_t)&g_futex, 1, 0, 0, 0, 0));
   // Value mismatch: must return an error without blocking.
@@ -117,7 +133,7 @@ static void run_round(void) {
 
 int n6_zx_smoke_main(void) {
   puts_("ZXSMOKE begin\n");
-  for (int i = 0; i < ROUNDS; i++) run_round();
+  for (int i = 0; i < ROUNDS; i++) run_round(i & 1);
   puts_("ZXSMOKE ok rounds=");
   putu(ROUNDS);
   puts_("\n");

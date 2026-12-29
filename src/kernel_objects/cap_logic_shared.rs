@@ -4,7 +4,7 @@
 // `KOID_FIRST..KOID_EXHAUSTED`. That range's low 32 bits do not overlap
 // encoded process handles (`0x4000_0000` prefix) or the kernel handle
 // counter (it stops before `0x4000_0000`). Exhaustion returns `None`;
-// the kernel panics instead of reusing an id.
+// callers propagate allocation failure without reusing an id.
 
 pub const KOID_FIRST: u64 = 0x8000_0000;
 pub const KOID_EXHAUSTED: u64 = 0xFFFF_FFFF;
@@ -21,3 +21,11 @@ macro_rules! smros_cap_koid_step_body {
     }};
 }
 
+macro_rules! smros_cap_koid_next_body {
+    ($next:expr) => {{
+        match smros_cap_koid_step_body!($next) {
+            Some(issued) => Some(issued + 1),
+            None => None,
+        }
+    }};
+}

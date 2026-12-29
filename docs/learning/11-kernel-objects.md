@@ -34,7 +34,7 @@ status: verified
 
 ### 1.1 沿着一次用户态查询走一遍
 
-[第九课](09-system-calls.md)讲过寄存器如何传参。这里的用户程序把句柄放进 `x0`，把 `1071` 放进 `x8`，执行 `svc`。[Zircon 兼容分发器](../../src/syscall/syscall.rs#L19039 "fn:dispatch_zircon_syscall") 调用 [sys_vmo_get_size](../../src/syscall/syscall.rs#L14056 "fn:sys_vmo_get_size")。沿着它的权限检查和对象查找，可以把这条路径画成下面这样。
+[第九课](09-system-calls.md)讲过寄存器如何传参。这里的用户程序把句柄放进 `x0`，把 `1071` 放进 `x8`，执行 `svc`。[Zircon 兼容分发器](../../src/syscall/syscall.rs#L19095 "fn:dispatch_zircon_syscall") 调用 [sys_vmo_get_size](../../src/syscall/syscall.rs#L14112 "fn:sys_vmo_get_size")。沿着它的权限检查和对象查找，可以把这条路径画成下面这样。
 
 ```text
 当前进程 + 用户句柄 0x40000400
@@ -52,9 +52,9 @@ status: verified
 把大小 8192 返回用户态
 ```
 
-1. [handle_record](../../src/syscall/syscall.rs#L2621 "fn:handle_record") 识别出调用来自 EL0，取当前 PID。[lookup_process_handle](../../src/syscall/syscall.rs#L2364 "fn:lookup_process_handle") 再查该进程的句柄表。因此，脱离进程上下文，单独给出一个用户句柄值不足以确定对象。
+1. [handle_record](../../src/syscall/syscall.rs#L2628 "fn:handle_record") 识别出调用来自 EL0，取当前 PID。[lookup_process_handle](../../src/syscall/syscall.rs#L2367 "fn:lookup_process_handle") 再查该进程的句柄表。因此，脱离进程上下文，单独给出一个用户句柄值不足以确定对象。
 2. 槽内的 [ProcessHandleObject](../../src/syscall/syscall.rs#L116 "struct:ProcessHandleObject") 保存 `CapId` 和 `owns_object`。[process_handle_view](../../src/syscall/syscall.rs#L139 "fn:process_handle_view") 通过 `CapId` 取得 [CapView](../../src/kernel_objects/cap_arena.rs#L48 "struct:CapView")。权限保存在内核中。
-3. 通过权限检查后，[get_vmo](../../src/syscall/syscall.rs#L3135 "fn:get_vmo") 按类型解析出 `object_handle`，用它匹配 [VmoRecord](../../src/syscall/syscall.rs#L850 "struct:VmoRecord")。这里的内部对象编号与用户寄存器里的句柄是两个不同的值。
+3. 通过权限检查后，[get_vmo](../../src/syscall/syscall.rs#L3142 "fn:get_vmo") 按类型解析出 `object_handle`，用它匹配 [VmoRecord](../../src/syscall/syscall.rs#L850 "struct:VmoRecord")。这里的内部对象编号与用户寄存器里的句柄是两个不同的值。
 
 可以把这个例子与第七课联系起来。解析虚拟地址要看当前地址空间的页表，解析用户句柄要看当前进程的句柄表。前者用于内存访问，后者用于内核对象操作。
 
@@ -81,7 +81,7 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 ## 2. 复制句柄时，复制了哪些东西？
 
-[客体程序](../../tests/guest/n6_zx_smoke.c#L79 "line:static void run_round(void) {") 先创建一个可调整大小的 VMO，向它写入 8 字节，再把大小从 4096 改成 8192。随后它请求 `HandleDuplicate`。
+[客体程序](../../tests/guest/n6_zx_smoke.c#L82 "line:static void run_round(int event_first) {") 先创建一个可调整大小的 VMO，向它写入 8 字节，再把大小从 4096 改成 8192。随后它请求 `HandleDuplicate`。
 
 ```text
 原句柄 0x40000400 → 槽 0 → 原能力 ──┐
@@ -89,9 +89,9 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 副本   0x40000401 → 槽 1 → 子能力 ──┘
 ```
 
-[duplicate_handle](../../src/syscall/syscall.rs#L2660 "fn:duplicate_handle") 先[检查能否复制和申请这些权限](../../src/kernel_objects/object_logic.rs#L47 "fn:duplicate_rights_allowed")。原程序传入 `RIGHT_SAME_RIGHTS`，意思是沿用现有权限。若只需查询大小，可以仅请求 `GetProperty`。
+[duplicate_handle](../../src/syscall/syscall.rs#L2667 "fn:duplicate_handle") 先[检查能否复制和申请这些权限](../../src/kernel_objects/object_logic.rs#L47 "fn:duplicate_rights_allowed")。原程序传入 `RIGHT_SAME_RIGHTS`，意思是沿用现有权限。若只需查询大小，可以仅请求 `GetProperty`。
 
-[insert_process_alias](../../src/syscall/syscall.rs#L2403 "fn:insert_process_alias") 为副本分配新槽。本例从原能力[派生子能力](../../src/kernel_objects/cap_arena.rs#L254 "fn:derive")，保留对象标识 `koid`、内部编号 `object` 和类型 `otype`，新权限必须是原权限的子集。整个过程没有再复制 8192 字节的内存内容。
+[insert_process_alias](../../src/syscall/syscall.rs#L2407 "fn:insert_process_alias") 为副本分配新槽。本例从原能力[派生子能力](../../src/kernel_objects/cap_arena.rs#L254 "fn:derive")，保留对象标识 `koid`、内部编号 `object` 和类型 `otype`，新权限必须是原权限的子集。整个过程没有再复制 8192 字节的内存内容。
 
 ### 2.1 权限怎样检查？
 
@@ -103,10 +103,10 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 | 操作 | 关键权限 | 位值 |
 | --- | --- | --- |
-| [复制句柄](../../src/syscall/syscall.rs#L16514 "fn:sys_handle_duplicate") | `Duplicate` | `0x01` |
-| [随 Channel 消息转移句柄](../../src/syscall/syscall.rs#L2792 "fn:move_user_handles") | `Transfer` | `0x02` |
-| [读 VMO 内容](../../src/syscall/syscall.rs#L14034 "fn:sys_vmo_read") | `Read` | `0x04` |
-| [写 VMO 内容](../../src/syscall/syscall.rs#L14045 "fn:sys_vmo_write") | `Write` | `0x08` |
+| [复制句柄](../../src/syscall/syscall.rs#L16570 "fn:sys_handle_duplicate") | `Duplicate` | `0x01` |
+| [随 Channel 消息转移句柄](../../src/syscall/syscall.rs#L2799 "fn:move_user_handles") | `Transfer` | `0x02` |
+| [读 VMO 内容](../../src/syscall/syscall.rs#L14090 "fn:sys_vmo_read") | `Read` | `0x04` |
+| [写 VMO 内容](../../src/syscall/syscall.rs#L14101 "fn:sys_vmo_write") | `Write` | `0x08` |
 | 建立映射 | `Map`，还要看映射参数和目标区域权限 | `0x20` |
 | 查询 VMO 大小 | `GetProperty` | `0x40` |
 
@@ -114,7 +114,7 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 ### 2.2 关闭副本，原句柄为什么应该还能用？
 
-看 [remove_vmo](../../src/syscall/syscall.rs#L3310 "fn:remove_vmo") 的顺序。它先[统计指向同一对象的句柄引用](../../src/syscall/syscall.rs#L2572 "fn:object_reference_count")，再移除当前句柄。如果还有别的引用，便直接返回成功。只剩最后一份时，才走移除 VMO 记录和释放页帧的分支。
+看 [remove_vmo](../../src/syscall/syscall.rs#L3317 "fn:remove_vmo") 的顺序。它先[统计指向同一对象的句柄引用](../../src/syscall/syscall.rs#L2579 "fn:object_reference_count")，再移除当前句柄。如果还有别的引用，便直接返回成功。只剩最后一份时，才走移除 VMO 记录和释放页帧的分支。
 
 再看 Channel 的**转移**。本例收发端位于同一进程，[transfer_within](../../src/syscall/handle_namespace.rs#L52 "fn:transfer_within") 在[提交转移](../../src/syscall/handle_namespace_logic_shared.rs#L375 "line:macro_rules! smros_hns_transfer_commit_body {")时先放入新槽，再清掉旧槽并更新代数。接收者拿到新句柄，发送者保存的旧整数不会自动更新。这条差异正好解释上一课的失败。
 
@@ -122,7 +122,7 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 ## 3. 第十课的 step=20 为什么失败？
 
-**本次失败发生在 Event 创建和句柄转移之后。** 追踪发现，两条创建路径分配了相同的内部对象编号，发布 Event 时沿用了仍在使用的 VMO 句柄。下面是[实验 A](#trace)在一次全新启动中的结果。
+**以下是修复前的实验。** 后面的[修复说明](#identity-fix)对照当前源码。 追踪发现，两条创建路径分配了相同的内部对象编号，发布 Event 时沿用了仍在使用的 VMO 句柄。下面是[实验 A](#trace)在一次全新启动中的结果。
 
 | 顺序 | 原程序执行的操作 | 观察到的值 |
 | --- | --- | --- |
@@ -138,16 +138,37 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 ### 3.1 两个相同的编号从哪里来？
 
-- **VMO。** [vmo_publish](../../src/syscall/syscall.rs#L13923 "fn:vmo_publish") 经 [insert_owned_process_handle](../../src/syscall/syscall.rs#L2369 "fn:insert_owned_process_handle") 分配 KOID。计数器从 [KOID_FIRST](../../src/kernel_objects/cap_logic_shared.rs#L9 "const:KOID_FIRST") 开始，[object_key_for_koid](../../src/kernel_objects/cap.rs#L40 "fn:object_key_for_koid") 取其 32 位值作为对象编号。本次两个值都是 `0x80000000`。
-- **Event。** [sys_event_create](../../src/syscall/syscall.rs#L16910 "fn:sys_event_create") 走[兼容对象表](../../src/kernel_objects/compat.rs#L103 "fn:create_with_options_and_rights")，表中有自己的分配计数器，[COMPAT_HANDLE_START](../../src/kernel_objects/compat.rs#L18 "const:COMPAT_HANDLE_START") 也是 `0x80000000`。
+- **VMO。** [vmo_publish](../../src/syscall/syscall.rs#L13979 "fn:vmo_publish") 经 [insert_owned_process_handle](../../src/syscall/syscall.rs#L2372 "fn:insert_owned_process_handle") 分配 KOID。计数器从 [KOID_FIRST](../../src/kernel_objects/cap_logic_shared.rs#L9 "const:KOID_FIRST") 开始，旧版 `object_key_for_koid` 取其 32 位值作为对象编号。本次两个值都是 `0x80000000`。
+- **Event。** [sys_event_create](../../src/syscall/syscall.rs#L16966 "fn:sys_event_create") 走[兼容对象表](../../src/kernel_objects/compat.rs#L93 "fn:create_with_options_and_rights")，旧表有自己的分配计数器，`COMPAT_HANDLE_START` 也是 `0x80000000`。
 
-[发布函数](../../src/syscall/syscall.rs#L2488 "fn:publish_encoded_object") 先查当前进程是否已有该内部编号的句柄。这里调用的 [encoded_handle_for_object](../../src/syscall/handle_namespace.rs#L162 "fn:encoded_handle_for_object") 按对象编号匹配，没有区分这两个来源和类型。匹配后直接返回已有句柄，本次没有为 Event 单独分配槽位。
+旧版发布函数先查当前进程是否已有该内部编号的句柄。这里调用的 [encoded_handle_for_object](../../src/syscall/handle_namespace.rs#L162 "fn:encoded_handle_for_object") 按对象编号匹配，没有区分这两个来源和类型。匹配后直接返回已有句柄，本次没有为 Event 单独分配槽位。
 
 ### 3.2 为什么直到最后才报错？
 
-样例在第 4 步只检查创建操作是否返回错误。得到一个看起来有效的整数后，它把该整数发给 Channel。此时 `ev` 和 `vmo` 保存着相同的值。转移成功后，原槽已经失效。第 20 个检查点再次把旧值交给 [sys_handle_close](../../src/syscall/syscall.rs#L16452 "fn:sys_handle_close")，最终走到 `ErrNotFound`。
+样例在第 4 步只检查创建操作是否返回错误。得到一个看起来有效的整数后，它把该整数发给 Channel。此时 `ev` 和 `vmo` 保存着相同的值。转移成功后，原槽已经失效。第 20 个检查点再次把旧值交给 [sys_handle_close](../../src/syscall/syscall.rs#L16508 "fn:sys_handle_close")，最终走到 `ErrNotFound`。
 
-所以应当往前找**第一次出现异常的返回值**。本次证据来自默认镜像全新启动时的寄存器记录和对应源码。若其他程序先分配过对象，两套计数器的位置可能变化。这里记录现有行为，没有修改内核。
+所以应当往前找**第一次出现异常的返回值**。本次证据来自默认镜像全新启动时的寄存器记录和对应源码。若其他程序先分配过对象，两套计数器的位置可能变化。要重现这段行为，使用本课记录的旧镜像和配套 ELF。
+
+<a id="identity-fix"></a>
+
+### 3.3 修复后怎样检查两个对象独立？
+
+VMO、Event、Socket、FIFO、Port 和 Channel 的端点现在都向[同一个计数器](../../src/kernel_objects/cap_ids.rs#L8 "fn:alloc_object_key")申请编号。假设没有其他分配穿插，先建 VMO 再建 Event 会得到相邻的两个编号。交换创建顺序，先拿到较小编号的对象也会交换。进程对外使用的句柄仍编码槽号和代数。
+
+[分配步骤](../../src/kernel_objects/cap_ids.rs#L12 "fn:take_object_key")只有在原子更新成功后才返回旧值。两个核读到同一个旧值时，只有一个核能用这个旧值更新成功。编号耗尽时返回失败，创建中途失败也不回退计数器。[发布函数](../../src/syscall/syscall.rs#L2492 "fn:publish_encoded_object")若在当前进程发现同一编号已存在，拒绝重复发布。请求复制已有句柄仍走权限检查和能力派生路径。
+
+用含本次改动的新镜像运行下面两条命令。第一条在冷启动后直接运行原用例，第二条比较压力测试前后的资源计数。
+
+```bash
+python3 scripts/qemu_regression.py --case zx-first
+python3 scripts/check-object-identity.py
+```
+
+- 第一个程序交替使用两种创建顺序。转移 Event 后，原句柄必须失效，接收方能观察之前设置的信号。关闭接收句柄后，VMO 大小仍应为 8192，原句柄应能正常关闭。
+- [跨进程测试](../../src/syscall/syscall.rs#L4955 "fn:security_probe_channel_transfer_dup")用两张进程句柄表，主动提交一个与 VMO 同号的 Event。随后转移一个独立的 Event，检查接收方权限、发送方槽位复用和旧句柄失效。
+- [资源检查脚本](../../scripts/check-object-identity.py)运行两次 64 轮对象测试，再用 `sched place rr` 让 8 个线程连续 100 轮竞争关闭。每轮只能成功一次。`cpus_mask=15` 表示在关闭前采样时，整个测试覆盖了 CPU 0 到 3。两端的 `cap audit` 比较活跃能力、句柄槽、VMO、Event、Channel 和信号记录数量。空闲槽可留在池中，计数器也会前进。这个检查不能证明整个内核都没有泄漏。
+
+以下 GDB 地址与返回值均保留原实验版本。复测新镜像时请用配套 ELF 重新定位断点。
 
 <a id="vmar"></a>
 
@@ -162,7 +183,7 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 [Virtual Memory Object](../../src/kernel_objects/vmo.rs#L20 "struct:Vmo") 描述一段内存。`size` 是字节数，`page_count` 是页数，`pfns` 记录物理页帧信息，`resizable` 表示大小是否可调整。
 
-本例 [sys_vmo_create](../../src/syscall/syscall.rs#L13953 "fn:sys_vmo_create") 的 `options = 1` 选择可调整大小的普通分页 VMO。[new_paged](../../src/kernel_objects/vmo.rs#L160 "fn:new_paged") 会分配页帧，也会建立一份清零的 `data` 缓冲区。当前 [Vmo::write](../../src/kernel_objects/vmo.rs#L377 "fn:write") 和 [Vmo::read](../../src/kernel_objects/vmo.rs#L364 "fn:read") 通过这份软件缓冲区读写内容。仅凭写入后能读回，无法断定用户程序能通过某个虚拟地址看到同样的内容。
+本例 [sys_vmo_create](../../src/syscall/syscall.rs#L14009 "fn:sys_vmo_create") 的 `options = 1` 选择可调整大小的普通分页 VMO。[new_paged](../../src/kernel_objects/vmo.rs#L160 "fn:new_paged") 会分配页帧，也会建立一份清零的 `data` 缓冲区。当前 [Vmo::write](../../src/kernel_objects/vmo.rs#L377 "fn:write") 和 [Vmo::read](../../src/kernel_objects/vmo.rs#L364 "fn:read") 通过这份软件缓冲区读写内容。仅凭写入后能读回，无法断定用户程序能通过某个虚拟地址看到同样的内容。
 
 ### 4.2 VMAR 怎样描述一段映射？
 
@@ -176,13 +197,13 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 | `vmo_offset` | 从对象内何处开始 | 0 |
 | `mmu_flags` | 映射允许的访问 | 初始可读写，随后改为只读 |
 
-[sys_vmar_map](../../src/syscall/syscall.rs#L14429 "fn:sys_vmar_map") 需要同时核对两个句柄。假设申请可读写映射，VMO 一侧要求 `Map | Read | Write`，VMAR 一侧要求 `Map` 和 `OpChildren`。还要检查偏移、页对齐和范围。第 2 节只保留 `Read` 的副本连 `Map` 都没有，不能用于这项操作。
+[sys_vmar_map](../../src/syscall/syscall.rs#L14485 "fn:sys_vmar_map") 需要同时核对两个句柄。假设申请可读写映射，VMO 一侧要求 `Map | Read | Write`，VMAR 一侧要求 `Map` 和 `OpChildren`。还要检查偏移、页对齐和范围。第 2 节只保留 `Read` 的副本连 `Map` 都没有，不能用于这项操作。
 
 [map_ext](../../src/kernel_objects/vmar.rs#L142 "fn:map_ext") 最终调用 [map](../../src/kernel_objects/vmar.rs#L99 "fn:map")，选取可用范围，追加映射记录并排序。**这条路径记录了虚拟地址布局。** 在这段实现中没有看到第七课那样更新 ARM64 页表项的步骤，所以实验 C 只检查返回的地址和映射操作结果，不直接解引用这些地址。
 
 ### 4.3 同一段内容可以登记在两个位置吗？
 
-[Shell 测试](../../src/user_level/services/user_shell.rs#L1009 "fn:cmd_test_syscall") 在根 VMAR 中映射 VMO 的第一页，又[分配子 VMAR](../../src/syscall/syscall.rs#L14552 "fn:sys_vmar_allocate")，把同一 VMO 的第一页登记到子区域。两次使用相同的对象和偏移。
+[Shell 测试](../../src/user_level/services/user_shell.rs#L1009 "fn:cmd_test_syscall") 在根 VMAR 中映射 VMO 的第一页，又[分配子 VMAR](../../src/syscall/syscall.rs#L14608 "fn:sys_vmar_allocate")，把同一 VMO 的第一页登记到子区域。两次使用相同的对象和偏移。
 
 ```text
 根 VMAR  0x1000   [0x70000000, 0x70001000) ──┐
@@ -192,7 +213,7 @@ SMROS 的[进程句柄编码](../../src/syscall/handle_namespace.rs#L62 "fn:enco
 
 按这两条记录，`0x70000020` 和 `0x70001020` 都对应 VMO 内的偏移 `0x20`。计算方法是 `vmo_offset + (地址 - vaddr)`。如果选择的地址正好等于区间右端，就已经超出该条映射。
 
-这里的 `0x1000`、`0x1001`、`0x1002` 是 Shell 直接调用内核函数时使用的内核句柄。[分配逻辑](../../src/syscall/syscall.rs#L2337 "fn:alloc_object_handle_with_rights") 会区分内核调用与 EL0 系统调用。第 1 节的进程句柄解码公式不适用于这一组编号。
+这里的 `0x1000`、`0x1001`、`0x1002` 是 Shell 直接调用内核函数时使用的内核句柄。[分配逻辑](../../src/syscall/syscall.rs#L2340 "fn:alloc_object_handle_with_rights") 会区分内核调用与 EL0 系统调用。第 1 节的进程句柄解码公式不适用于这一组编号。
 
 <a id="lab"></a>
 
@@ -215,8 +236,8 @@ a7577b661a71b95ac6479b99cfafdfb6f70167f860ad5f2d5b9b971052319160  target/aarch64
 
 | 断点 | 本次位置 | 用途 |
 | --- | --- | --- |
-| [cap_mint_root](../../src/kernel_objects/cap.rs#L54 "fn:cap_mint_root") | `0x4020e90c` | 读 VMO 的 KOID、内部编号、类型和权限 |
-| [publish_created_handle](../../src/syscall/syscall.rs#L4756 "fn:publish_created_handle") | `0x4022579c` | 读 Event 交给发布函数的内部编号和类型 |
+| [cap_mint_root](../../src/kernel_objects/cap.rs#L33 "fn:cap_mint_root") | `0x4020e90c` | 读 VMO 的 KOID、内部编号、类型和权限 |
+| [publish_created_handle](../../src/syscall/syscall.rs#L4763 "fn:publish_created_handle") | `0x4022579c` | 读 Event 交给发布函数的内部编号和类型 |
 | `sys_vmar_map` | `0x40214494` | 读映射参数和输出地址指针 |
 | [lower_sync_a64](../../src/kernel_lowlevel/ARM64/boot.rs#L552 "asm:lower_sync_a64") 加 188 字节 | `str x0, [sp]` | 同时读到旧参数和新的系统调用返回值 |
 
@@ -325,7 +346,7 @@ disconnect
 quit
 ```
 
-两轮创建的副本都是 `0x40000401`，异常帧里保存的调用号都是 1071。第一次结果为 `8192`，第二次为 `-12`。`Read` 和 `GetProperty` 的作用由此区分开来。这个实验只查询大小，读取内容需要什么权限可对照 [require_process_object](../../src/syscall/syscall.rs#L2599 "fn:require_process_object") 和 `sys_vmo_read`。
+两轮创建的副本都是 `0x40000401`，异常帧里保存的调用号都是 1071。第一次结果为 `8192`，第二次为 `-12`。`Read` 和 `GetProperty` 的作用由此区分开来。这个实验只查询大小，读取内容需要什么权限可对照 [require_process_object](../../src/syscall/syscall.rs#L2606 "fn:require_process_object") 和 `sys_vmo_read`。
 
 ## 8. 实验 C　看同一个 VMO 的两次映射
 
@@ -357,7 +378,7 @@ quit
 | 第一次 | `0x1000` | `0x3`，读写 | `0x1001` | 0 | 4096 | `0x70000000` |
 | 第二次 | `0x1002` | `0x1`，只读 | `0x1001` | 0 | 4096 | `0x70001000` |
 
-两次之间，测试调用 [sys_vmar_protect](../../src/syscall/syscall.rs#L14524 "fn:sys_vmar_protect") 把根区域里的第一条映射也改成只读。`detach` 后观察串口的 VMO 和 VMAR 段。本次看到下面两条结果后结束了这一轮，只核对内存对象相关步骤。
+两次之间，测试调用 [sys_vmar_protect](../../src/syscall/syscall.rs#L14580 "fn:sys_vmar_protect") 把根区域里的第一条映射也改成只读。`detach` 后观察串口的 VMO 和 VMAR 段。本次看到下面两条结果后结束了这一轮，只核对内存对象相关步骤。
 
 ```text
 [TEST] Testing Zircon VMO create/read/write... [OK] VMO handle 0x1001 preserved data

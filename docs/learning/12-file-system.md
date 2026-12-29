@@ -149,7 +149,7 @@ struct FxfsDirectoryEntry {
 
 两个调用都是 `dirfd = -100`（`AT_FDCWD`），路径本身是绝对路径。标志 `0x80000` 含 [O_CLOEXEC](../../src/syscall/syscall.rs#L670 "const:LINUX_O_CLOEXEC")，访问模式为只读。加载器在一个目录找不到就继续尝试下一个。因此排查启动失败时，还要看后续候选路径有没有成功。
 
-本次 [sys_openat](../../src/syscall/syscall.rs#L10117 "fn:sys_openat") 校验参数，从用户空间[复制路径字符串](../../src/syscall/syscall.rs#L5922 "fn:linux_user_cstr")，为已有的普通文件[准备 FxFS 游标](../../src/syscall/syscall.rs#L6098 "fn:linux_prepare_fxfs_cursor")，建立兼容对象和描述符，最后把 fd 返回用户态。这里讲的是实测的绝对路径，不据此推断所有相对路径和 `dirfd` 组合都与 Linux 一致。
+本次 [sys_openat](../../src/syscall/syscall.rs#L10173 "fn:sys_openat") 校验参数，从用户空间[复制路径字符串](../../src/syscall/syscall.rs#L5978 "fn:linux_user_cstr")，为已有的普通文件[准备 FxFS 游标](../../src/syscall/syscall.rs#L6154 "fn:linux_prepare_fxfs_cursor")，建立兼容对象和描述符，最后把 fd 返回用户态。这里讲的是实测的绝对路径，不据此推断所有相对路径和 `dirfd` 组合都与 Linux 一致。
 
 ### 4.2 三种编号分别是什么？
 
@@ -172,24 +172,24 @@ FxFS 中的 libc.so.6 文件对象
 | [LinuxFxfsFileRecord](../../src/syscall/syscall.rs#L1034 "struct:LinuxFxfsFileRecord") | `handle`、路径和游标 | 把兼容对象和实际的 FxFS 文件关联起来 |
 | [FxfsCursor](../../src/user_level/services/fxfs.rs#L265 "struct:FxfsCursor") | `object_id`、`offset` | 确定从哪个文件的哪个字节开始读 |
 
-[fd_handle_from_published](../../src/syscall/syscall.rs#L4724 "fn:fd_handle_from_published") 解析发布给用户的句柄，[fd_stored_object_id](../../src/syscall/handle_namespace.rs#L108 "fn:fd_stored_object_id") 选取内部对象编号存入打开文件描述。这里的 `handle` 用于兼容对象查找。FxFS 游标中的 `object_id` 则用于文件系统内的查找。`fd = 4`、内部 handle 和 `object_id = 58` 不能互换。
+[fd_handle_from_published](../../src/syscall/syscall.rs#L4731 "fn:fd_handle_from_published") 解析发布给用户的句柄，[fd_stored_object_id](../../src/syscall/handle_namespace.rs#L108 "fn:fd_stored_object_id") 选取内部对象编号存入打开文件描述。这里的 `handle` 用于兼容对象查找。FxFS 游标中的 `object_id` 则用于文件系统内的查找。`fd = 4`、内部 handle 和 `object_id = 58` 不能互换。
 
-**为什么本次从 4 开始？** [安装进程资源](../../src/syscall/syscall.rs#L4206 "fn:install_process_resources")时，对空描述符列表取默认值 [COMPAT_FD_START = 3](../../src/syscall/syscall.rs#L646 "const:COMPAT_FD_START")，随后加 1 得到 `next_fd = 4`。[分配函数](../../src/syscall/syscall.rs#L3682 "fn:alloc_fd_for_description") 从这个提示值开始寻找可用编号。看到 4 不能推断 fd 3 一定已经打开。
+**为什么本次从 4 开始？** [安装进程资源](../../src/syscall/syscall.rs#L4213 "fn:install_process_resources")时，对空描述符列表取默认值 [COMPAT_FD_START = 3](../../src/syscall/syscall.rs#L646 "const:COMPAT_FD_START")，随后加 1 得到 `next_fd = 4`。[分配函数](../../src/syscall/syscall.rs#L3689 "fn:alloc_fd_for_description") 从这个提示值开始寻找可用编号。看到 4 不能推断 fd 3 一定已经打开。
 
 ### 4.3 如果两个 fd 都指向同一个文件呢？
 
 先区分两种操作。下面是按源码推演的普通文件例子，假设文件足够长，每次读取都成功。
 
 - **分别打开两次。** 这条普通文件路径每次创建新的兼容对象，[open_cursor](../../src/user_level/services/fxfs.rs#L2116 "line:fn open_cursor(&self, path: &str) -> Result<FxfsCursor, FxfsError> {") 将新游标从 0 开始。用第一个 fd 读了 10 字节，第二个 fd 仍从偏移 0 开始。
-- **打开一次，再调用 [sys_dup](../../src/syscall/syscall.rs#L8826 "fn:sys_dup")。** 新 fd 沿用原来的 `handle`，[分配逻辑](../../src/syscall/syscall.rs#L3658 "fn:alloc_fd_with_flags") 查到同一份打开文件描述。用第一个 fd 读了 10 字节，第二个 fd 接着从偏移 10 开始。
+- **打开一次，再调用 [sys_dup](../../src/syscall/syscall.rs#L8882 "fn:sys_dup")。** 新 fd 沿用原来的 `handle`，[分配逻辑](../../src/syscall/syscall.rs#L3665 "fn:alloc_fd_with_flags") 查到同一份打开文件描述。用第一个 fd 读了 10 字节，第二个 fd 接着从偏移 10 开始。
 
-[关闭 fd](../../src/syscall/syscall.rs#L8831 "fn:close_linux_fd_for_current_process") 会移除描述符并释放一份引用。等到最后一份引用消失，才清理关联的文件记录和兼容对象。仅仅关闭 fd 不会删除目录里的文件。
+[关闭 fd](../../src/syscall/syscall.rs#L8887 "fn:close_linux_fd_for_current_process") 会移除描述符并释放一份引用。等到最后一份引用消失，才清理关联的文件记录和兼容对象。仅仅关闭 fd 不会删除目录里的文件。
 
 ## 5. 一次 read 为什么进了四次 FxFS？
 
-[sys_read](../../src/syscall/syscall.rs#L8721 "fn:sys_read") 先检查用户缓冲区能否写入。对这里的普通文件，它在内核里准备一块 [256 字节的临时缓冲区](../../src/syscall/syscall.rs#L710 "const:LINUX_IO_STAGING_BYTES")，分批读取，再把每一批[复制给用户](../../src/syscall/syscall.rs#L5793 "fn:linux_copy_to_user")。
+[sys_read](../../src/syscall/syscall.rs#L8777 "fn:sys_read") 先检查用户缓冲区能否写入。对这里的普通文件，它在内核里准备一块 [256 字节的临时缓冲区](../../src/syscall/syscall.rs#L710 "const:LINUX_IO_STAGING_BYTES")，分批读取，再把每一批[复制给用户](../../src/syscall/syscall.rs#L5849 "fn:linux_copy_to_user")。
 
-[linux_fd_read_bytes](../../src/syscall/syscall.rs#L8518 "fn:linux_fd_read_bytes") 通过 [get_fd](../../src/syscall/syscall.rs#L3843 "fn:get_fd") 核对可读性。命中普通 FxFS 文件后，下面几行展示了游标和打开文件描述里的偏移如何保持一致。
+[linux_fd_read_bytes](../../src/syscall/syscall.rs#L8574 "fn:linux_fd_read_bytes") 通过 [get_fd](../../src/syscall/syscall.rs#L3850 "fn:get_fd") 核对可读性。命中普通 FxFS 文件后，下面几行展示了游标和打开文件描述里的偏移如何保持一致。
 
 <!-- source: src/syscall/syscall.rs -->
 ```rust
@@ -218,7 +218,7 @@ if let Some(file) = memory_state().linux_fxfs_file_mut(handle) {
 
 观察加载器接下来的操作。本次它先从 fd 4 读取 ELF 头等信息，又对同一 fd 发出两次文件映射请求，文件偏移分别为 `0` 和 `0x19d000`。
 
-[linux_read_mmap_contents](../../src/syscall/syscall.rs#L8107 "fn:linux_read_mmap_contents") 通过 [linux_fxfs_file_for_fd](../../src/syscall/syscall.rs#L8962 "fn:linux_fxfs_file_for_fd") 得到文件记录的副本，将副本中的游标定位到请求指定的偏移，再[读取映射内容](../../src/user_level/services/fxfs.rs#L2173 "line:fn cursor_read_for_mmap(")。原来供 `read` 使用的游标仍停在 832。实验 C 在关闭 fd 前查询了它。
+[linux_read_mmap_contents](../../src/syscall/syscall.rs#L8163 "fn:linux_read_mmap_contents") 通过 [linux_fxfs_file_for_fd](../../src/syscall/syscall.rs#L9018 "fn:linux_fxfs_file_for_fd") 得到文件记录的副本，将副本中的游标定位到请求指定的偏移，再[读取映射内容](../../src/user_level/services/fxfs.rs#L2173 "line:fn cursor_read_for_mmap(")。原来供 `read` 使用的游标仍停在 832。实验 C 在关闭 fd 前查询了它。
 
 映射建立后，加载器关闭 fd 4。程序随后仍能运行并向标准输出写入 14 字节。文件描述符的生命周期和已经建立的内存映射可以不同。
 
@@ -419,13 +419,13 @@ nr=64 fd=1 ret=14
 
 把这 16 字节与第 6 节宿主机 `od` 的输出比较。它们与 `libc.so.6` 文件头一致。再看实验 A 的第八字节是 `0x00`，这里是 `0x03`，也能看出两次读取的内容有别。
 
-脚本只打印 fd 非负的映射请求。末尾的 57 是 [close](../../src/syscall/syscall.rs#L8756 "fn:sys_close")，64 是 [write](../../src/syscall/syscall.rs#L8688 "fn:sys_write")。两轮正常运行都输出 `Hello, World!`，退出码为 0。复现时库的版本、候选路径、对象编号和批次可能变化，先追踪成功打开返回的 fd。
+脚本只打印 fd 非负的映射请求。末尾的 57 是 [close](../../src/syscall/syscall.rs#L8812 "fn:sys_close")，64 是 [write](../../src/syscall/syscall.rs#L8744 "fn:sys_write")。两轮正常运行都输出 `Hello, World!`，退出码为 0。复现时库的版本、候选路径、对象编号和批次可能变化，先追踪成功打开返回的 fd。
 
 <a id="seek"></a>
 
 ## 9. 实验 C　在关闭前查询文件位置
 
-新启动一轮，先记录这份动态加载器第一次 `read` 的 fd，再拦截对它的 `close`。在保存异常现场之前，用 GDB 将这一次请求换成 `lseek(fd, 0, SEEK_CUR)`。本次 [lseek 调用号](../../src/syscall/syscall.rs#L361 "const:ARM64_SYS_LSEEK")是 62，`SEEK_CUR` 为 1，表示以当前位置为基准。加 0 后，[sys_lseek](../../src/syscall/syscall.rs#L11289 "fn:sys_lseek") 返回当前游标偏移。
+新启动一轮，先记录这份动态加载器第一次 `read` 的 fd，再拦截对它的 `close`。在保存异常现场之前，用 GDB 将这一次请求换成 `lseek(fd, 0, SEEK_CUR)`。本次 [lseek 调用号](../../src/syscall/syscall.rs#L361 "const:ARM64_SYS_LSEEK")是 62，`SEEK_CUR` 为 1，表示以当前位置为基准。加 0 后，[sys_lseek](../../src/syscall/syscall.rs#L11345 "fn:sys_lseek") 返回当前游标偏移。
 
 ```gdb
 set pagination off
