@@ -251,34 +251,48 @@ pass_if_smoke_complete() {
         # Let the guest flush anything printed with the last line, then re-check.
         sleep 1
         fail_on_fatal_output
-        echo "SMROS QEMU smoke test passed: found '$SMROS_ST_PROMPT' and every required serial pattern."
+        if [ "${SMROS_ST_DIAGNOSTICS:-0}" = 1 ]; then
+            if ! grep -Fq 'exit code: 0 (success)' "$SMROS_ST_LOG"; then
+                echo "Guest process failed" >&2
+                exit 1
+            fi
+            echo "Guest exited; the cold-boot runner will validate the stages."
+        else
+            echo "SMROS QEMU smoke test passed: found '$SMROS_ST_PROMPT' and every required serial pattern."
+        fi
         echo "Log: $SMROS_ST_LOG"
         exit 0
     fi
 }
 
-"$QEMU_SYSTEM" \
-    -M "$QEMU_MACHINE" \
-    -cpu "$QEMU_CPU" \
-    -smp "$QEMU_SMP" \
-    -m "$QEMU_MEMORY" \
-    -nographic \
-    -kernel "$KERNEL_IMAGE" \
-    -drive file="$FXFS_DISK",if=none,format=raw,id=fxfs,cache=writethrough \
-    -device "$QEMU_BLOCK_DEVICE" \
-    -netdev user,id=smrosnet \
-    -device "$QEMU_NET_DEVICE" \
+qemu_args=("$QEMU_SYSTEM"
+    -M "$QEMU_MACHINE"
+    -cpu "$QEMU_CPU"
+    -smp "$QEMU_SMP"
+    -m "$QEMU_MEMORY"
+    -nographic
+    -kernel "$KERNEL_IMAGE"
+    -drive "file=$FXFS_DISK,if=none,format=raw,id=fxfs,cache=writethrough"
+    -device "$QEMU_BLOCK_DEVICE"
+    -netdev user,id=smrosnet
+    -device "$QEMU_NET_DEVICE")
+printf 'qemu_argv='
+printf '%q ' "${qemu_args[@]}"
+printf '\n'
+"${qemu_args[@]}" \
     <"$input_fifo" \
     >"$SMROS_ST_LOG" 2>&1 &
 qemu_pid=$!
 
 deadline=$((SECONDS + SMROS_ST_TIMEOUT))
 status=0
+qemu_exited=0
 while [ "$SECONDS" -lt "$deadline" ]; do
     pass_if_smoke_complete
 
     if ! kill -0 "$qemu_pid" >/dev/null 2>&1; then
         wait "$qemu_pid" || status=$?
+        qemu_exited=1
         break
     fi
 
@@ -294,7 +308,22 @@ else
     echo "SMROS QEMU smoke test failed: did not find '$SMROS_ST_PROMPT'." >&2
     report_missing_patterns || true
 fi
-echo "QEMU exit status: $status" >&2
+if [ "$qemu_exited" -eq 1 ]; then
+    echo "QEMU exit status: $status" >&2
+elif [ "${SMROS_ST_DIAGNOSTICS:-0}" = 1 ]; then
+    # Freeze the verdict before asking the live shell for a bounded snapshot.
+    # Late progress during diagnostics must never turn a timeout into a pass.
+    echo "timeout after ${SMROS_ST_TIMEOUT}s; collecting ps and sched stat" >&2
+    cp "$SMROS_ST_LOG" "$SMROS_ST_LOG.deadline"
+    printf 'ps\nsched stat\n' >&3
+    for _ in {1..30}; do
+        grep -q 'spurious_signal_wakes=' "$SMROS_ST_LOG" && break
+        sleep 0.1
+    done
+    exit 124
+else
+    echo "QEMU deadline reached" >&2
+fi
 echo "Log tail:" >&2
 tail -n 80 "$SMROS_ST_LOG" >&2 || true
 exit 1

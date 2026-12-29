@@ -6,29 +6,31 @@ tasks:
     phase: P0
     round: 1
     priority: 1
-    status: IN_PROGRESS
+    status: IMPLEMENTED
     depends_on: []
-    finding: 2026-12-29 两轮冷启动基线已归档，四核 rr 均超时，标准 SKT 均通过
-    next_action: 将三种放置配置及首条命令回归接入 CI，超时时保存线程与等待状态
+    finding: 四种冷启动已接入 CI 配置，固定组均通过，rr 超时捕获 Blocked 线程，zx-first 第 20 步失败
+    next_action: 在原生 ARM64 CI 核对同版本构建的四份报告和超时快照，补系统验收
     sources:
     - Makefile
     - .github/workflows/ci-arm64.yml
     - scripts/smoke-qemu.sh
+    - scripts/qemu_regression.py
+    - tests/guest/n6_zx_smoke.c
     - tests/guest/n6_smp_stress.c
     acceptance:
     - 单核、四核 cpu0、四核 rr 分别运行并独立报告
     - 记录提交、镜像 SHA256、QEMU 参数、实际 CPU、耗时、阶段和退出码
     - 注入超时能留下串口、线程状态和最后进度，已知失败可追踪且不会误报通过
-    implementation_commit: null
-    evidence: null
+    implementation_commit: dda78bf1466b73c087912c9be0006deafb4b3802
+    evidence: P0-06-20261229-01.yml
     blocker: null
     verification:
-      unit_tests: {required: true, check: 校验阶段匹配、超时及退出码解析, files: [scripts/test-smoke-qemu.py]}
-      integration_tests: {required: true, check: 伪 QEMU 注入缺失标记和失败输出, files: [tests/host/tests/smp_sched_contracts.rs]}
-      system_tests: {required: true, check: 三种放置配置冷启动并留档, files: [scripts/smoke-qemu.sh, tests/guest/n6_smp_stress.c, scripts/write-smoke-html-report.sh]}
+      unit_tests: {required: true, check: 校验阶段匹配、超时及退出码解析, files: [scripts/test-smoke-qemu.py, scripts/test-qemu-regression.py]}
+      integration_tests: {required: true, check: 伪 QEMU 注入缺失标记和失败输出, files: [scripts/test-qemu-regression.py, scripts/testdata/fake-qemu-regression.py, tests/host/tests/smp_sched_contracts.rs]}
+      system_tests: {required: true, check: 三种放置配置冷启动并留档, files: [scripts/qemu_regression.py, scripts/smoke-qemu.sh, tests/guest/n6_smp_stress.c, tests/guest/n6_zx_smoke.c, scripts/write-smoke-html-report.sh]}
       formal_proof: {required: false, reason: 脚本解析由离线用例覆盖，不含内核算法}
       concurrency_model: {required: false, reason: 仅编排测试，未引入共享状态协议}
-      documentation: {required: true, check: 复核第 05 课的原理、源码引用与实验记录, files: [docs/learning/05-smp.md]}
+      documentation: {required: true, check: 复核第 05 课的原理、源码引用与实验记录, files: [docs/learning/05-smp.md, docs/fork/CI_ARM64.md]}
 
   - id: P0-01
     title: 修复内核对象身份冲突
@@ -73,7 +75,7 @@ tasks:
     status: TODO
     depends_on:
     - P0-06
-    finding: 本轮四核 rr 两次在 90 秒内仅完成 S1、S2，固定 cpu0 均通过，根因待定位
+    finding: 四核 rr 在 S2 后超时，快照见 run_elf 与 linux_thread 阻塞。另一次 S1 完成前 futex 异常退出 134，关联待查
     next_action: 记录 S3 每对管道进度、等待对象、最后调度和 join 状态
     sources:
     - tests/guest/n6_smp_stress.c

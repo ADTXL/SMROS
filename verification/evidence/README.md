@@ -7,6 +7,18 @@ under the full commit it measured, and then left alone.
 `verification/logs/` is the ignored directory a run rewrites. Do not put a
 new log there and commit it.
 
+## `dda78bf1466b73c087912c9be0006deafb4b3802`
+
+[P0-06 cold boots](dda78bf1466b73c087912c9be0006deafb4b3802/p0-06-20261229/results.json) and
+[local validation record](../../docs/fork/roadmap/evidence/P0-06-20261229-01.yml).
+The commit identifies the runner. The four boots reused the archived
+`c4f0f5a-dirty` kernel image. Both CPU0 configurations passed. Four-core
+round-robin placement timed out after S2 and the first-command ZX test
+failed at step 20. The deadline log precedes the diagnostic commands.
+The separate exploratory futex log predates this commit. Local repository
+prefixes are replaced with `$REPO`. Run `sha256sum -c SHA256SUMS` in the
+record directory to verify the archived files.
+
 ## `c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e`
 
 [2026-12-29 validation baseline](c4f0f5a498cf0d53e87d6fd39a4b72f287e0f16e/baseline-20261229/) and [interpretation and replay instructions](../../docs/fork/OS_BASELINE.md). This was a dirty worktree. The kernel, test sources and proof sources matched HEAD. See `inputs.txt` for the changed files, tool versions and hashes. Paths in compressed logs use `$RUN`, `$REPO` and `$HOME` in place of local absolute prefixes. Coverage counts use covered / total, with failures retained. Verify the archive from its directory with `sha256sum -c SHA256SUMS`.

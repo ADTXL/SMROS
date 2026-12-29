@@ -20,6 +20,7 @@ flowchart LR
     E --> D["Learning docs (ubuntu-24.04)"]
     E --> V["verus (ubuntu-24.04 x86_64)"]
     A --> SKT["Upload skt-log-<sha> (14 天)"]
+    A --> COLD["Cold boots + p0-06-<sha> (14 天)"]
     A --> REL["release (仅 refs/tags/v*, ubuntu-24.04)"]
     REL --> GH["GitHub Release + SHA256SUMS"]
 ```
@@ -65,7 +66,31 @@ flowchart LR
 | Build & link layout | `make build-test` | **阻断** | AArch64 内核构建 + 链接布局检查 |
 | Cross-build | `make build ARCH=riscv64gc-unknown-none-elf` / `x86_64-unknown-none` | `advisory` | 上游 `55adfee` 基线存在跨架构编译错误 |
 | QEMU smoke test | `make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=2 SMROS_ST_TIMEOUT=300` | **阻断** | 上传 `skt-log-<sha>`（保留 14 天），结束时清理 `target/ci/skt-fxfs.img` |
+| P0-06 冷启动 | `python3 scripts/qemu_regression.py`，分两组运行 | 固定 cpu0 阻断，四核 rr 与 zx-first 暂为 `advisory` | 每个场景单独记录结果，上传 `p0-06-<sha>`，保留 14 天 |
 | Verify clean worktree | `test -z "$(git status --porcelain)"` | 阻断 | 确保构建不污染跟踪文件 |
+
+### P0-06 冷启动回归
+
+手动运行时，`run_skt` 同时控制 SKT 和冷启动测试。CI 复用本轮 AArch64 构建结果，每次启动 QEMU 都创建新的临时 FxFS 盘。工作流先运行固定放置组，即使其中一项失败，仍运行另一个场景和第二组。四核 rr 和首条命令仍有[已知失败](OS_BASELINE.md)，在 P0-02 和 P0-01 修复前只作提示。**即使整个作业成功，也要查看任务摘要中这两项各自的 PASS 或 FAIL。** 各组命令只要有一项失败就返回非零，不会把已知失败判为通过。
+
+本地使用已经准备好的 `kernel8.img`，也可以通过 `KERNEL_IMAGE` 指定其他镜像。复测[原始基线](OS_BASELINE.md)时使用同一份四核配置镜像。以下命令都不会重新编译。
+
+```bash
+make smoke-script-test
+make qemu-regression
+python3 scripts/qemu_regression.py --case 4-rr
+```
+
+| 场景 | vCPU | Shell 命令 | 时限 |
+|---|---:|---|---:|
+| 1-cpu0 | 1 | `sched place cpu0` 后运行 n6_smp_stress | 40 s |
+| 4-cpu0 | 4 | `sched place cpu0` 后运行 n6_smp_stress | 40 s |
+| 4-rr | 4 | `sched place rr` 后运行 n6_smp_stress | 90 s |
+| zx-first | 4 | 首条命令直接运行 n6_zx_smoke，要求 64 轮成功 | 40 s |
+
+本地报告位于 `target/qemu-regression/run-*/<场景>/`。先看 `result.json`，用工作区提交、镜像内的 `image_commit` 和实际镜像 SHA256 区分脚本版本与被测内核。再对照 `driver.log` 的 QEMU 参数和 `serial.log` 的阶段输出。耗时包括启动、等待与采集。压力测试需要顺序到达 S1、S2、S3 的 800 轮汇总以及进程成功退出。S1 的 `cpus_mask` 只表示让出 CPU 的线程在哪些核上运行过。
+
+用 `--timeout 6` 可缩短时限以调试诊断流程。超时时先保存 `serial.log.deadline`，再利用仍在工作的 Shell 执行 `ps` 和 `sched stat`，最多额外等约 3 秒。快照里的 `Blocked` 是线程状态，具体等待对象需另行定位。若 Shell 无响应，查看 `ps_complete` 和 `sched_complete`，不能把空列表当成没有线程等待。超时的 `smoke_exit` 为 124，未观察到退出时 `guest_exit` 为 null。诊断期间才到达的成功输出不改变超时结论。
 
 ### `verus`（`ubuntu-24.04`，超时 360 分钟）
 

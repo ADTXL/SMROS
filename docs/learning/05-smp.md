@@ -51,6 +51,14 @@ smp cores=4 round=64 threads=8 violations=0 result=PASS
 | [ipi ping](../../src/user_level/services/user_shell.rs#L13921 "fn:cmd_ipi") | 目标核的接收计数是否增加 | 每发一次，等待接收计数达到预期或超时。计数按目标核累计，其他来源也能增加它。`recv` 不统计线程切换次数 |
 | [smp 压力测试](../../src/user_level/services/user_shell.rs#L13833 "fn:run_smp_test") | 工作线程受检查的代码段有没有出现重复占用 | `-cores 0` 取在线核数，本次创建 8 个未绑核线程，每个做 64 轮。`-cores` 影响线程数，不限制它们只能跑在哪些核上 |
 
+### 四核在线，程序就一定在四核上运行吗？
+
+用[冷启动回归](../fork/CI_ARM64.md#p0-06-冷启动回归)对照 `1-cpu0`、`4-cpu0` 和 `4-rr`。前两组只改变 QEMU 提供的核数，后两组只改变 EL0 线程放置方式。[sched place](../../src/user_level/services/user_shell.rs#L13305 "fn:cmd_sched") 决定新建 EL0 线程的放置方式。`sched set rr` 改变调度策略，不能替代这个命令。
+
+四核固定放置时，`Online CPUs: 4/4` 和 `cpus_mask=1` 可以同时成立。前者表示四核在线，后者表示 S1 的让出 CPU 测试只采样到 CPU0。S3 的管道收发使用另一批线程，不能用 S1 的掩码证明 S3 跨核运行。
+
+若日志停在 `SMPSTRESS S2 ok`，先看超时前的串口，再看 [ps](../../src/user_level/services/user_shell.rs#L11659 "fn:cmd_ps") 和 [sched stat](../../src/user_level/services/user_shell.rs#L13434 "fn:cmd_sched_stat")。即使副核仍收到定时器中断，也可能有线程一直处于 `Blocked`。这时需要追踪每对管道的进度、读写等待和父线程的 join 才能判断原因。
+
 ### 从 CPU0 到四核在线
 
 串口曾打印 `[SMP] Hardware-online CPUs: 4/8`。分母是这份镜像的 [MAX_CPUS](../../src/kernel_lowlevel/ARM64/smp.rs#L13 "const:MAX_CPUS")，分子是在线数量。QEMU 只提供了四个核，四个都上线了。

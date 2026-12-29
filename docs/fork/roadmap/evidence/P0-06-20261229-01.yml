@@ -1,0 +1,51 @@
+task: P0-06
+verified_commit: dda78bf1466b73c087912c9be0006deafb4b3802
+platform: x86_64 Linux、QEMU 8.2.2、virt GICv4、Cortex-A710、2 GiB、1/4 vCPU、每次新建空白 FxFS 盘
+image_sha256: 6d2e77f95edb2539a5019fc4f71d161e5184c321c6cd4e4e30a47dffc08f745f
+problem: 标准 SKT 顺序无法稳定暴露首条命令失败和四核 rr 超时，旧超时日志缺少线程状态。
+cause: 标准流程预先运行多个命令，且没有区分放置配置。原冒烟脚本在超时后直接结束 QEMU。
+change: 独立启动四个场景，分开记录内核镜像、脚本版本、阶段与退出状态。超时冻结串口后再请求线程表与调度统计。
+command: |
+  make smoke-script-test
+  make os-check learning-check
+  KERNEL_IMAGE="$BASELINE/tree/kernel8.img" python3 scripts/qemu_regression.py --output target/qemu-regression/dda78bf
+archive: verification/evidence/dda78bf1466b73c087912c9be0006deafb4b3802/p0-06-20261229
+checks:
+  unit_tests:
+    check: 校验阶段匹配、超时及退出码解析
+    status: PASS
+    command: make smoke-script-test
+    output: |
+      ParseTests 5/5。覆盖错误顺序、退出 134、无响应、超时与轮数不匹配。
+  integration_tests:
+    check: 伪 QEMU 注入缺失标记和失败输出
+    status: PASS
+    command: make smoke-script-test
+    output: |
+      ColdBootTests 4/4，StContractTests 7/7，make 退出 0。
+      缺少 S2 时即使退出 0 也失败。超时后才输出成功行，仍报告 S2、退出 124。
+      另运行已有的 smp_sched_contracts 宿主测试二进制读取当前源码，11/11。
+  documentation:
+    check: 复核第 05 课的原理、源码引用与实验记录
+    status: PASS
+    command: make os-check learning-check
+    output: |
+      24 项任务与 16 章检查通过，退出 0。第 01、15、16 章仍有原有待复核警告。
+      第 05 课核对 cmd_sched、cmd_ps、cmd_sched_stat，保留 c854693 的 GDB 记录。
+limitations: |
+  verified_commit 对应冷启动脚本。复用 OS_BASELINE.md 记录的 c4f0f5a-dirty 镜像。
+  git diff c4f0f5a dda78bf -- src tests/guest 为空。没有用 dda78bf 重新构建内核。
+  原生 ARM64 CI 尚未运行。Blocked 只表示采样时状态，未确定等待对象或超时根因。
+  exploratory-rr-futex.serial.log.gz 是提交前的独立探测，S1 完成前退出 134，未计入四个场景。
+learning: 第 05 课补充在线 CPU 数、S1 采样掩码和 S3 覆盖范围的区别。
+baseline_replay:
+  # 复用此前镜像核对回归脚本，另待本版本 CI 构建的镜像完成系统验收。
+  runner_exit: 1
+  1-cpu0: PASS，在线 1/4，pipe_rounds=800，cpus_mask=1，退出 0，7.155 s
+  4-cpu0: PASS，在线 4/4，pipe_rounds=800，cpus_mask=1，退出 0，7.162 s
+  4-rr: FAIL，在线 4/4，S2 后超时，未见客体退出，脚本退出 124，90.128 s
+  zx-first: FAIL，在线 4/4，ZXSMOKE FAIL step=20，退出 1，2.041 s
+  timeout_snapshot: |
+    4-rr.serial.log.deadline.gz 最后阶段为 SMPSTRESS S2 ok。
+    4-rr.serial.log.gz 追加 ps 和 sched stat，二者均返回完整。
+    TID 2 run_elf 和 TID 7 linux_thread 均为 Blocked，CPU 列分别为 0、2。
