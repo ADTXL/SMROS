@@ -218,3 +218,32 @@ fn slot_guard_rejects_field_access_even_with_a_valid_reader() {
         );
     }
 }
+
+#[test]
+fn object_publishers_share_the_key_allocator_and_reject_collisions() {
+    let syscall = repo_file("src/syscall/syscall.rs");
+    let owned = method_body(&syscall, "insert_owned_process_handle");
+    assert!(owned.contains("cap::alloc_object_key()"));
+    let publish = method_body(&syscall, "publish_encoded_object");
+    assert!(publish.contains(".find_by_object("));
+    assert!(publish.contains("Err(HandleNamespaceError::Invalid)"));
+    assert!(!publish.contains("return Ok(existing)"));
+    for (file, create, keys) in [
+        ("channel", "create", 2),
+        ("compat", "create_with_options_and_rights", 1),
+        ("compat", "create_pair", 2),
+        ("fifo", "create_pair", 2),
+        ("port", "create", 1),
+        ("socket", "create_pair", 2),
+    ] {
+        let source = repo_file(&format!("src/kernel_objects/{file}.rs"));
+        assert!(source.contains("use crate::kernel_objects::cap::alloc_object_key;"));
+        assert_eq!(
+            method_body(&source, create)
+                .matches("alloc_object_key()")
+                .count(),
+            keys,
+            "{file}"
+        );
+    }
+}

@@ -21,6 +21,7 @@ never writes verification/evidence/.
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -855,6 +856,36 @@ def _within_close_before_insert(text):
     return text.replace(chunk, swapped, 1), chunk
 
 
+def audit_object_identity_mutants(bin_path, env):
+    """Probe both the shared counter transition and the one-slot proof."""
+    status = 0
+    for label, harness, function, target, original, mutant in [
+        ("repeat-key", "verus-kernel-objects.log", "verified_object_key_transition",
+         "src/kernel_objects/cap_logic_shared.rs", "Some(issued + 1)", "Some(issued)"),
+        ("retain-sender", "verus-syscall.log", "verified_hns_move_one",
+         "verification/syscall/src/lib.rs",
+         "let mut removed = None;\n    verified_hns_close(src, handle, &mut removed)", "true"),
+    ]:
+        with tempfile.TemporaryDirectory(prefix="smros-identity-") as tmp:
+            root = Path(tmp)
+            shutil.copytree(ROOT / "src", root / "src")
+            proof = root / HARNESS[harness].relative_to(ROOT)
+            proof.parent.mkdir(parents=True)
+            shutil.copyfile(HARNESS[harness], proof)
+            path = root / target
+            text = path.read_text()
+            if text.count(original) != 1:
+                status |= fail(f"{label}: expected one mutation site")
+                continue
+            path.write_text(text.replace(original, mutant))
+            code, output = run_verus(bin_path, proof, function, env, timeout=90)
+            kind = classify(code, output)
+            print(f"object-identity {label} {kind}")
+            if kind != "killed":
+                status |= fail(f"{label}: expected a failed postcondition, got {kind}")
+    return status
+
+
 def audit_handle_namespace_macro_mutants(bin_path, env):
     """Kill mutants of handle-namespace production macros. Do not edit audit_production_macro_mutants."""
     path = ROOT / "src/syscall/handle_namespace_logic_shared.rs"
@@ -1256,6 +1287,7 @@ def audit(argv):
         status |= audit_sched_pick_on_cpu_mutant(bin_path, env)
         status |= audit_production_macro_mutants(bin_path, env)
         status |= audit_handle_namespace_macro_mutants(bin_path, env)
+        status |= audit_object_identity_mutants(bin_path, env)
     print(
         f"mutation gate functions={proved} killed={killed} signed_off={signed_count} status={status}"
     )

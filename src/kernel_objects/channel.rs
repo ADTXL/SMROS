@@ -10,6 +10,7 @@
 //! - Message sending and receiving
 //! - Handle management for channels
 
+use crate::kernel_objects::cap::alloc_object_key;
 use crate::kernel_objects::types::{
     default_rights_for_object, ObjectType, Rights, RIGHT_SAME_RIGHTS,
 };
@@ -27,7 +28,6 @@ pub const MAX_CHANNEL_MSG_SIZE: usize = 65536;
 /// Maximum number of handles that can be sent in a message
 pub const MAX_CHANNEL_MSG_HANDLES: usize = 64;
 
-const CHANNEL_HANDLE_START: u32 = 0x9300_0000;
 const MAX_CHANNEL_OBJECTS: usize = 256;
 const MAX_CHANNEL_QUEUE_MESSAGES: usize = 32;
 
@@ -103,11 +103,10 @@ impl Channel {
     ///
     /// Returns two handles: one for each endpoint
     pub fn create() -> Option<(HandleValue, HandleValue)> {
-        // Allocate handle values (in real implementation, would use handle table)
-        let h0 = HandleValue(100); // Placeholder
-        let h1 = HandleValue(101); // Placeholder
-
-        Some((h0, h1))
+        Some((
+            HandleValue(alloc_object_key()?),
+            HandleValue(alloc_object_key()?),
+        ))
     }
 
     /// Create a new channel with specific handles
@@ -320,15 +319,12 @@ pub const CHANNEL_SIGNAL_PEER_CLOSED: u32 = 1 << 2;
 pub struct ChannelTable {
     /// Active channels
     pub channels: Vec<Channel>,
-    /// Next channel ID
-    pub next_id: AtomicU32,
 }
 
 impl ChannelTable {
     pub const fn new() -> Self {
         Self {
             channels: Vec::new(),
-            next_id: AtomicU32::new(CHANNEL_HANDLE_START),
         }
     }
 
@@ -338,9 +334,7 @@ impl ChannelTable {
             return None;
         }
 
-        let h0 = HandleValue(self.next_id.fetch_add(1, Ordering::Relaxed));
-        let h1 = HandleValue(self.next_id.fetch_add(1, Ordering::Relaxed));
-
+        let (h0, h1) = Channel::create()?;
         let channel = Channel::new(h0, h1);
         self.channels.push(channel);
 

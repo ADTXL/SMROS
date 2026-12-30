@@ -2321,7 +2321,10 @@ impl MemorySyscallState {
     }
 
     fn clear_external_handle_state(&mut self, handle: u32) {
-        self.signals.retain(|signal| signal.handle != handle);
+        // Signals follow the raw object across transfers. The process slot
+        // is still live here, before revoke_created_handle drops it.
+        let key = self.signal_key(handle);
+        self.signals.retain(|signal| signal.handle != key);
         for resources in &mut self.linux_process_resources {
             if let Some(index) = resources
                 .timer_handles
@@ -2378,8 +2381,9 @@ impl MemorySyscallState {
         if handles.free_slots() < 1 {
             return Err(HandleNamespaceError::Full);
         }
-        let koid = crate::kernel_objects::cap::alloc_koid();
-        let object = crate::kernel_objects::cap::object_key_for_koid(koid);
+        let object =
+            crate::kernel_objects::cap::alloc_object_key().ok_or(HandleNamespaceError::Full)?;
+        let koid = u64::from(object);
         let cap = crate::kernel_objects::cap::cap_mint_root(
             koid,
             object,
@@ -2492,14 +2496,17 @@ impl MemorySyscallState {
         obj_type: ObjectType,
         rights: u32,
     ) -> Result<u32, HandleNamespaceError> {
-        if let Some(existing) = crate::kernel_objects::cap::with_cap_arena(|arena| {
-            self.process_resources(pid).and_then(|resources| {
+        // Only newly created objects enter here. Never turn a duplicate
+        // publication into an alias to an existing (possibly stronger) cap.
+        if crate::kernel_objects::cap::with_cap_arena(|arena| {
+            self.process_resources(pid).is_some_and(|resources| {
                 resources
                     .handles
-                    .encoded_handle_for_object(object, process_object_id(arena))
+                    .find_by_object(object, process_object_id(arena))
+                    .is_some()
             })
         }) {
-            return Ok(existing);
+            return Err(HandleNamespaceError::Invalid);
         }
         let Some(handles) = self.process_handles_mut(pid) else {
             return Err(HandleNamespaceError::Missing);
@@ -3318,10 +3325,10 @@ impl MemorySyscallState {
         let object_handle = record.object_handle;
         let shared = self.object_reference_count(object_handle) > 1;
         self.forget_user_handle(handle);
-        self.signals.retain(|signal| signal.handle != handle);
         if shared {
             return true;
         }
+        self.signals.retain(|signal| signal.handle != object_handle);
 
         if let Some(index) = self
             .vmos
@@ -4754,14 +4761,21 @@ pub(crate) fn el0_resolve_handle(handle: u32) -> Option<u32> {
 }
 
 pub(crate) fn publish_created_handle(handle: u32, obj_type: ObjectType) -> ZxResult<u32> {
+    publish_created_handle_with_rights(handle, obj_type, default_rights_for_object(obj_type))
+}
+
+pub(crate) fn publish_created_handle_with_rights(
+    handle: u32,
+    obj_type: ObjectType,
+    rights: u32,
+) -> ZxResult<u32> {
     if !crate::syscall::uaccess::el0_syscall_active() {
         return Ok(handle);
     }
     let pid = linux_process::current_pid().map_err(|_| ZxError::ErrBadHandle)?;
-    let rights = default_rights_for_object(obj_type);
     memory_state()
         .publish_encoded_object(pid, handle, obj_type, rights)
-        .map_err(|_| ZxError::ErrNoMemory)
+        .map_err(namespace_error)
 }
 
 pub(crate) fn with_raw_object_close<R>(operation: impl FnOnce() -> R) -> R {
@@ -4813,8 +4827,8 @@ pub(crate) struct SecurityVmoCollision {
 }
 
 /// M0 probe. Two fresh process tables, one of them a fork-clone of the other,
-/// each create a VMO the way `insert_owned_process_handle` does today (object
-/// id = encoded creator handle). Returns whether those ids collided and
+/// each create a VMO in the same slot using `insert_owned_process_handle`.
+/// Returns whether their backing object keys collided and
 /// whether a global `vmos` lookup of the child id observed the parent's byte.
 pub(crate) fn security_probe_vmo_koid_collision() -> Option<SecurityVmoCollision> {
     const PID_A: usize = 0x00c0_f1a1;
@@ -4973,8 +4987,41 @@ pub(crate) fn security_probe_channel_transfer_dup() -> Option<SecurityTransferDu
         let dest_unchanged = state.process_resources(PID_B)?.handles.len() == dest_before
             && state.process_resources(PID_A)?.handles.len() == src_before;
         let sources_intact = state.lookup_process_handle(PID_A, h).is_some();
+        // Replay the old Event/VMO collision without allocating a real
+        // compatibility object. All synthetic caps are released below.
+        let vmo = state.lookup_process_handle(PID_A, h)?;
+        let rights = Rights::Transfer as u32;
+        let collision = state.publish_encoded_object(PID_A, vmo.object, ObjectType::Event, rights);
+        let key = crate::kernel_objects::cap::alloc_object_key()?;
+        let event = state
+            .publish_encoded_object(PID_A, key, ObjectType::Event, rights)
+            .ok()?;
+        let sent = state.lookup_process_handle(PID_A, event)?;
+        let moved = state.move_user_handles(PID_A, obj_b, &[event]).ok()?;
+        let received = state.lookup_process_handle(PID_B, *moved.first()?)?;
+        let replacement = state
+            .insert_owned_process_handle(PID_A, ObjectType::Vmo, Rights::Read as u32)
+            .ok()?;
+        let event_moved = collision == Err(HandleNamespaceError::Invalid)
+            && moved.len() == 1
+            && received.cap == sent.cap
+            && received.object == key
+            && received.obj_type == ObjectType::Event
+            && received.rights == rights
+            && crate::kernel_objects::cap::cap_get(received.cap)?.owner == PID_B as u32
+            && decode_process_handle(replacement)?.0 == decode_process_handle(event)?.0
+            && state.lookup_process_handle(PID_A, event).is_none()
+            && !state.forget_process_handle(PID_A, event)
+            && state.lookup_process_handle(PID_A, replacement)?.rights == Rights::Read as u32
+            && state.lookup_process_handle(PID_A, h)?.cap == vmo.cap
+            && state.lookup_process_handle(PID_A, hc_a)?.object == obj_a
+            && state.lookup_process_handle(PID_B, hc_b)?.object == obj_b;
         let control = state.move_user_handles(PID_A, obj_b, &[h]);
-        let control_moved = control.as_ref().map(|moved| moved.len() == 1).unwrap_or(false)
+        let control_moved = event_moved
+            && control
+                .as_ref()
+                .map(|moved| moved.len() == 1)
+                .unwrap_or(false)
             && state.lookup_process_handle(PID_A, h).is_none();
         Some(SecurityTransferDup {
             within_rejected,
@@ -5512,6 +5559,15 @@ pub(crate) struct CapAuditReport {
     pub dangling_objects: usize,
     pub ticks: u64,
     pub kept: Vec<crate::kernel_objects::cap::CapAuditViolation>,
+}
+
+/// Compare quiescent snapshots in the shell. Do not nest the kobj locks
+/// for the channel and compatibility tables, or take them under cap_lock.
+pub(crate) fn cap_object_counts() -> (usize, usize, usize, usize) {
+    let channels = channel::channel_table().channels.len();
+    let events = compat::table().event_count();
+    let state = memory_state();
+    (state.vmos.len(), events, channels, state.signals.len())
 }
 
 pub(crate) fn cap_audit_all() -> CapAuditReport {

@@ -22,5 +22,5 @@ While CAP is held:
 
 | Global | Module | Protects | Assumption |
 |---|---|---|---|
-| `KOIDS` | `src/kernel_objects/cap.rs` | monotonic `next` koid | `AtomicU64`; `alloc_koid` advances it with one `try_update` (AcqRel) and takes no lock, so it cannot spin against a preempted holder or an IRQ on the same CPU. Koids are never reused. Exhaustion panics. |
+| `KOIDS` | `src/kernel_objects/cap_ids.rs` | monotonic `next` koid | `alloc_object_key` advances the shared `AtomicU64` with `try_update` (AcqRel) and takes no lock, so it cannot spin against a preempted holder or an IRQ on the same CPU. Koids are never reused. Exhaustion leaves the sentinel unchanged and returns `None` to the caller. |
 | `CAP_ARENA` | `src/kernel_objects/cap.rs` | capability derivation tree | Introduced in M4-3. Taken under `CapLock`. |

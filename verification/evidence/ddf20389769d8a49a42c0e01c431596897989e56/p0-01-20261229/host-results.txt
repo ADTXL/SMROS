@@ -1,0 +1,22 @@
+test cap_koid::f1_koid_keys_do_not_collide_or_alias_encoded_handles ... ok
+test cap_koid::koid_step_refuses_zero_and_the_exhausted_sentinel ... ok
+test cap_koid::object_keys_share_one_frontier_and_exhaust_without_wrapping ... ok
+test cap_koid::concurrent_issuers_share_the_last_keys ... ok
+test result: ok. 497 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test vmo_and_event_keep_distinct_keys_across_transfer_and_slot_reuse ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test object_publishers_share_the_key_allocator_and_reject_collisions ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 229 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Ran 7 tests in 23.263s
+OK
+Ran 10 tests in 24.419s
+OK
+Ran 25 tests in 3.718s
+OK
+进度与验收记录检查通过，共 24 项。静态检查不重跑实验。
+Ran 13 tests in 1.511s
+OK
+学习文档检查通过，共 16 章。静态检查不代表已重新实测。

@@ -68,7 +68,7 @@ CPU 执行 `a->iters` 时，用指针 `a` 给出的虚拟地址去查当前页�
 | 用户程序怎样区分这些线程？ | Linux 兼容层的线程 ID（TID）。同组线程的线程组 ID（TGID）相同，对应这里的 PID |
 | 当前能执行哪些操作？ | CPU 当前异常级。应用代码运行在 EL0，执行 `svc` 进入 EL1 后由内核处理请求 |
 
-在 [sys_getpid](../../src/syscall/syscall.rs#L15229 "fn:sys_getpid") 和 [sys_gettid](../../src/syscall/syscall.rs#L15245 "fn:sys_gettid") 里可以看到两种查询。启动时 [register_root](../../src/syscall/linux_task.rs#L172 "fn:register_root") 检查首个线程的 TID 与进程 PID 相等。后来创建的线程有新的 TID。调度器编号还有独立的分配逻辑，不能拿它直接当 TID。
+在 [sys_getpid](../../src/syscall/syscall.rs#L15285 "fn:sys_getpid") 和 [sys_gettid](../../src/syscall/syscall.rs#L15301 "fn:sys_gettid") 里可以看到两种查询。启动时 [register_root](../../src/syscall/linux_task.rs#L172 "fn:register_root") 检查首个线程的 TID 与进程 PID 相等。后来创建的线程有新的 TID。调度器编号还有独立的分配逻辑，不能拿它直接当 TID。
 
 **一次系统调用可以在同一线程上完成 EL0 → EL1 → EL0 的往返。** 期间如果线程阻塞或被抢占，调度器也可能换到其他线程。判断是否切换线程要看当前线程身份，判断是否切换用户地址空间要看页表上下文，判断是否进入内核要看异常级。
 
@@ -78,11 +78,11 @@ CPU 执行 `a->iters` 时，用指针 `a` 给出的虚拟地址去查当前页�
 2. [prepare_dynamic_loader](../../src/user_level/services/run_elf.rs#L502 "fn:prepare_dynamic_loader") 映射程序和动态加载器，准备用户栈。本例最早执行的用户指令位于动态加载器，稍后才会到达 C 的 `main`。
 3. 启动线程取出[当前进程的页表根](../../src/syscall/linux_process_memory.rs#L3031 "fn:current_root_paddr")，把入口、用户栈顶和页表根交给 [switch_to_el0](../../src/user_level/apps/user_process.rs#L507 "fn:switch_to_el0")。底层 [switch_to_user](../../src/kernel_lowlevel/ARM64/cpu.rs#L283 "fn:switch_to_user") 利用 `eret` 进入 EL0。
 
-这里走的是 Shell 启动路径。当前 [sys_execve](../../src/syscall/syscall.rs#L14979 "fn:sys_execve") 只特殊处理部分内置命令和休眠请求，其他可见路径返回 `ENOSYS`，不可见路径返回 `ENOENT`。从 `run` 能启动这个 ELF，不能推断任意用户程序都能用 `execve` 替换自己的程序映像。
+这里走的是 Shell 启动路径。当前 [sys_execve](../../src/syscall/syscall.rs#L15035 "fn:sys_execve") 只特殊处理部分内置命令和休眠请求，其他可见路径返回 `ENOSYS`，不可见路径返回 `ENOENT`。从 `run` 能启动这个 ELF，不能推断任意用户程序都能用 `execve` 替换自己的程序映像。
 
 ## 3. 创建第二个线程时，哪些东西要重做？
 
-这份镜像里的 `pthread_create` 通过 [clone3，系统调用号 435](../../src/syscall/syscall.rs#L597 "const:ARM64_SYS_CLONE3") 进入内核。[sys_clone3](../../src/syscall/syscall.rs#L14908 "fn:sys_clone3") 从用户内存读参数，算出新线程的栈顶，再交给 [sys_clone](../../src/syscall/syscall.rs#L14754 "fn:sys_clone")。
+这份镜像里的 `pthread_create` 通过 [clone3，系统调用号 435](../../src/syscall/syscall.rs#L597 "const:ARM64_SYS_CLONE3") 进入内核。[sys_clone3](../../src/syscall/syscall.rs#L14964 "fn:sys_clone3") 从用户内存读参数，算出新线程的栈顶，再交给 [sys_clone](../../src/syscall/syscall.rs#L14810 "fn:sys_clone")。
 
 ### 3.1 先决定共享关系
 
@@ -133,7 +133,7 @@ pub(crate) struct Aarch64CloneStart {
 
 ## 4. 一个线程结束，其他线程怎么办？
 
-[sys_exit](../../src/syscall/syscall.rs#L15185 "fn:sys_exit") 请求结束调用线程，[sys_exit_group](../../src/syscall/syscall.rs#L15211 "fn:sys_exit_group") 请求结束整个线程组。沿 [exit_current_process](../../src/syscall/linux_process.rs#L489 "fn:exit_current_process") 看 `process_empty` 的判断。
+[sys_exit](../../src/syscall/syscall.rs#L15241 "fn:sys_exit") 请求结束调用线程，[sys_exit_group](../../src/syscall/syscall.rs#L15267 "fn:sys_exit_group") 请求结束整个线程组。沿 [exit_current_process](../../src/syscall/linux_process.rs#L489 "fn:exit_current_process") 看 `process_empty` 的判断。
 
 - 如果组内还有线程，进程回到可运行状态，返回 `TaskOnly`。另一个工作线程还能继续访问 `counter`。
 - 如果组内已经没有线程，内核安排在切换出去后注销地址空间，并处理进程资源和退出状态。启动根进程的结果经 [run_elf_launcher_resume](../../src/user_level/services/run_elf.rs#L325 "fn:run_elf_launcher_resume") 收尾。

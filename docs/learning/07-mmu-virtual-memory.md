@@ -245,7 +245,7 @@ SP_EL0    = 0x1fffeb40
 ### 内核怎样让这条指令继续？
 
 1. [非 SVC 同步异常入口](../../src/kernel_lowlevel/ARM64/boot.rs#L632 "asm:lower_sync_a64_non_svc")传入异常现场、ESR、FAR 和返回 PC。[Rust 分发函数](../../src/syscall/syscall_dispatch.rs#L150 "fn:handle_aarch64_lower_el_sync")确认异常来源和访问类型。
-2. [内存故障处理](../../src/syscall/syscall.rs#L7566 "fn:deliver_linux_synchronous_memory_fault")在符合条件的写异常上尝试处理 COW。[materialize_cow_page](../../src/syscall/linux_process_memory.rs#L3656 "fn:materialize_cow_page")检查内核记录的后备页类型与映射的逻辑写权限。普通只读代码页不会因此自动获得写权限。
+2. [内存故障处理](../../src/syscall/syscall.rs#L7622 "fn:deliver_linux_synchronous_memory_fault")在符合条件的写异常上尝试处理 COW。[materialize_cow_page](../../src/syscall/linux_process_memory.rs#L3656 "fn:materialize_cow_page")检查内核记录的后备页类型与映射的逻辑写权限。普通只读代码页不会因此自动获得写权限。
 3. 内核向[第六课的页帧分配器](../../src/kernel_lowlevel/memory.rs#L452 "fn:alloc")申请新页，复制 4096 字节，再用 [replace_page](../../src/syscall/linux_process_memory.rs#L3637 "fn:replace_page") 替换映射并更新记录。
 4. [restore_lower_el_frame](../../src/kernel_lowlevel/ARM64/boot.rs#L640 "asm:restore_lower_el_frame") 恢复现场。此次 `eret` 回到触发异常的同一条 `stp`，重新执行成功后才到 `0x120d17f0`。若跳过这条指令，两个寄存器的值就没有写入栈。
 

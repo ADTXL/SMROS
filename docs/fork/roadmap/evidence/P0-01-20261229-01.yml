@@ -1,0 +1,110 @@
+task: P0-01
+verified_commit: ddf20389769d8a49a42c0e01c431596897989e56
+platform: x86_64 Linux，Rust nightly-2026-03-27，QEMU 8.2.2，virt GICv4，Cortex-A710，2 GiB，每次启动均使用新建的 FxFS 盘。对象测试四核，竞争关闭使用 rr。
+image_sha256: 7f0b2bc105f295a59a8c3d135abeb98bdde3f851d342aa3da8cbe6dc5ec6a91b
+archive: verification/evidence/ddf20389769d8a49a42c0e01c431596897989e56/p0-01-20261229
+problem: |
+  在 48391ce7e69bc481c3cf3629ea529695c0b96008 干净副本编译并冷启动，第一条命令运行 n6_zx_smoke。
+  ZXSMOKE FAIL step=20，退出 1。旧镜像 SHA256 为 7e74224d658321c0075ccf81e1728d11b6d19443fdfc3280662412e9f85fe19a。
+cause: |
+  VMO 和 Event 各自从 0x80000000 发号。发布 Event 时按编号查找并返回了 VMO 的用户句柄。
+  转移 Event 会使原 VMO 句柄失效，最后关闭 VMO 失败。第 11 课保留了故障追踪记录。
+change: |
+  共用一个原子计数器，耗尽后拒绝分配。重复发布返回错误，发布时保留请求权限，信号随内部对象编号转移。
+  用户句柄的槽号及代数编码保持不变。CI 将 zx-first 和对象回归设为必需检查，4-rr 管道压力测试仍独立报告。
+command: |
+  # 在已准备好工具链和 host_shared 的独立干净副本中构建。两个版本各自编译，旧版只运行 zx-first。
+  make build-test QEMU_SMP=4 SMROS_BUILD_JOBS=4
+  sha256sum kernel8.img
+  # 旧版
+  python3 scripts/qemu_regression.py --case zx-first
+  # 修复版
+  make ut it smoke-script-test os-test os-check learning-test learning-check
+  python3 scripts/qemu_regression.py --case 1-cpu0 --case 4-cpu0 --case zx-first
+  for n in 1 2 3; do python3 scripts/check-object-identity.py --output "target/identity-$n" || exit 1; done
+  runs=$(mktemp -d)
+  make st SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP=4 FXFS_DISK="$runs/st.img" SMROS_ST_LOG="$runs/st.serial.log"
+  for n in 2 4; do make skt SMROS_HERMES_ISOLATED=1 SMOKE_QEMU_SMP="$n" FXFS_DISK="$runs/skt$n.img" SMROS_ST_LOG="$runs/skt$n.serial.log" || exit 1; done
+  make coverage-host coverage-it
+  # 仅集成测试，另用独立目录统计，避免混入 --lib 的计数。
+  root=$PWD
+  (cd / && CARGO_TARGET_DIR="$root/target/llvm-cov/it-only" cargo llvm-cov --manifest-path "$root/tests/host/Cargo.toml" --target x86_64-unknown-linux-gnu --ignore-filename-regex '(^|/)tests/host/src/lib\.rs$' --test '*' --json --summary-only --output-path "$runs/cov-it-only.json")
+  # 在同一提交的另一份干净副本中执行
+  make verus
+checks:
+  unit_tests:
+    check: 交错分配 VMO 与 Event，覆盖边界及耗尽
+    status: PASS
+    command: make ut
+    output: |
+      497 passed, 0 failed，退出 0。object_keys_share_one_frontier_and_exhaust_without_wrapping 和
+      concurrent_issuers_share_the_last_keys 通过。8 个线程在剩余 511 个编号时分配，无重复且耗尽后保持失败。
+  integration_tests:
+    check: 重放编号冲突，验证转移、旧槽和权限
+    status: PASS
+    command: make it smoke-script-test
+    output: |
+      宿主集成测试 6 + 8 + 229 + 11 + 1 = 255 项，失败 0，退出 0。
+      vmo_and_event_keep_distinct_keys_across_transfer_and_slot_reuse 通过 100 轮。
+      object_publishers_share_the_key_allocator_and_reject_collisions 通过。离线脚本测试 7 + 10 项全部通过。
+  system_tests:
+    check: n6_zx_smoke 与 s7_handle_race，修复前失败、修复后 100 轮
+    status: PASS
+    command: 见上方两个版本的构建、冷启动、对象回归及 ST 和 SKT 命令
+    output: |
+      修复前 zx-first 退出 1。修复版链接布局通过，1-cpu0、4-cpu0、zx-first 全部 PASS，guest_exit=0 smoke_exit=0。
+      三次独立冷启动均通过 128 轮 ZX 操作、100 轮竞争关闭及前后资源审计。四核 ST、两核和四核 SKT 均退出 0。
+      归档中 before-zx-first 为旧版，identity-1 至 identity-3 为三次对象回归，skt2 为两核，skt 为四核。
+  formal_proof:
+    check: Verus · 活对象身份唯一，转移后旧句柄失效且权限不增加
+    status: PASS
+    command: make verus
+    output: |
+      VERUS-SUMMARY verified=1157 errors=0 files=172 cov=proved:19,pending:120,tcb:30,assumed:0,oos:3,uncovered:0 mutation=113/113 signed_off=0 status=PASS
+      object-identity repeat-key killed
+      object-identity retain-sender killed
+      退出 0。常规变异 69 项重跑，44 项命中哈希缓存并重验未变异基线，另有两个上述定向变异。
+      verified_object_key_transition 证明成功时新编号区别于任意小于当前计数器的旧编号，且两者均小于更新后的计数器。
+      verified_hns_move_one 证明单句柄转移成功时接收槽保存原值，旧槽失效，其他槽不变。失败时两张表不变。
+      假设所有发号路径共用计数器且原子更新可线性化，转移期间能力权限不变。未证明批量转移循环、能力表更新及硬件并发。
+  documentation:
+    check: 复核第 11 课的原理、源码引用与实验记录
+    status: PASS
+    command: make os-test os-check learning-test learning-check
+    output: |
+      路线工具 25 项、学习文档工具 13 项通过，24 项任务与 16 章检查通过，退出 0。
+      核对第 10、11 课中分配、发布、转移及关闭的源码入口和旧实验版本。P0-06 及 15 章仍有依赖变更提醒。
+results:
+  保持用户句柄 ABI，n6_zx_smoke 全部通过:
+    status: PASS
+    output: |
+      zx-first PASS online=4 last=finished guest_exit=0 smoke_exit=0
+      ZXSMOKE ok rounds=64
+  两种创建顺序下 VMO 和 Event 均能独立操作和关闭:
+    status: PASS
+    output: |
+      每次对象回归均输出两次 ZXSMOKE ok rounds=64，两个进程均退出 0。
+      各轮按奇偶交换创建顺序，断言句柄不同、转移后可读 USER0、旧句柄不可关闭、VMO 大小仍为 8192 且能关闭。
+  跨进程转移仅使指定旧句柄失效，槽位复用不越权:
+    status: PASS
+    output: |
+      CASE channel-transfer-dup RESULT PASS rejected-intact
+      内核探针使用两个 PID 的独立句柄表，检查冲突拒绝、接收方所有者与权限、发送方旧代失效和其他句柄不变。
+      宿主测试同时验证申请额外读权限时得到 AccessDenied。
+  s7_handle_race 竞争关闭仅一次成功:
+    status: PASS
+    output: |
+      三次均输出 scheduler place set to rr 和 SMP7 handle PASS wins=1 rounds=100 cpus_mask=15。
+      每轮 8 线程竞争同一句柄，程序逐轮断言成功数恰好为 1，并在下一轮检查上一代句柄不能关闭新对象。
+  连续 100 轮无资源泄漏:
+    status: PASS
+    output: |
+      三次对象回归的前后快照都包含以下字段，活跃资源增量均为 0。
+      live=0 zombie=0 revoked=0 retired=0 tables=checked slots=0 violations=0 unreferenced=0 dangling_objects=0 vmos=0 events=0 channels=0 signals=0
+      初始 nodes=0 free=0，结束 nodes=5 free=5，5 个节点均已归还能力池。
+limitations: |
+  资源审计覆盖指定对象表和信号记录，未测量内核全部物理页和堆分配。cpus_mask 是关闭前采样的并集，不能证明每轮同时在四核执行。
+  跨进程转移使用内核中的两张真实进程句柄表和合成的能力，EL0 程序验证同进程 Channel 转移。原生 ARM64 CI 未运行。
+  宿主 UT 行覆盖率 11403/12977（87.87%），仅 IT 为 987/3223（30.62%），--tests 合并为 11421/12977（88.01%）。
+  统计范围见 coverage.tsv，不能外推到整个内核。冷启动报告中的 $TREE 代指对应的干净副本目录。
+learning: 第 10 课标注旧实验范围，第 11 课保留历史 GDB 记录并补充共享编号分配、重复发布保护、复测命令和计数边界。

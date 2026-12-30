@@ -6,8 +6,8 @@
 //! write to one endpoint appends whole elements to the peer endpoint's queue.
 
 use super::{fifo_logic, object_logic, HandleValue, ZxError, ZxResult, INVALID_HANDLE};
+use crate::kernel_objects::cap::alloc_object_key;
 
-const FIFO_HANDLE_START: u32 = 0x9100_0000;
 const MAX_FIFO_OBJECTS: usize = 16;
 pub const FIFO_MAX_ELEMS: usize = 64;
 pub const FIFO_MAX_ELEM_SIZE: usize = 64;
@@ -131,29 +131,12 @@ impl FifoEndpoint {
 
 pub struct FifoTable {
     endpoints: [FifoEndpoint; MAX_FIFO_OBJECTS],
-    next_handle: u32,
 }
 
 impl FifoTable {
     pub const fn new() -> Self {
         Self {
             endpoints: [FifoEndpoint::empty(); MAX_FIFO_OBJECTS],
-            next_handle: FIFO_HANDLE_START,
-        }
-    }
-
-    fn alloc_handle(&mut self) -> Option<HandleValue> {
-        if self.next_handle == INVALID_HANDLE {
-            return None;
-        }
-
-        let handle = self.next_handle;
-        self.next_handle = self.next_handle.checked_add(1)?;
-
-        if object_logic::handle_is_valid(handle, INVALID_HANDLE) {
-            Some(HandleValue(handle))
-        } else {
-            None
         }
     }
 
@@ -215,8 +198,8 @@ impl FifoTable {
         }
 
         let (left_index, right_index) = self.free_pair_indices().ok_or(ZxError::ErrNoMemory)?;
-        let left = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
-        let right = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
+        let left = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
+        let right = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
 
         self.endpoints[left_index].activate(left, right, elem_count, elem_size);
         self.endpoints[right_index].activate(right, left, elem_count, elem_size);

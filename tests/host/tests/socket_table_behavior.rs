@@ -70,6 +70,18 @@ pub(crate) mod syscall {
 }
 
 pub mod kernel_objects {
+    #[allow(dead_code)]
+    pub mod cap {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../src/kernel_objects/cap_logic_shared.rs"
+        ));
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../src/kernel_objects/cap_ids.rs"
+        ));
+    }
+
     pub use crate::{default_rights_for_object, rights_contain, ObjectType, Rights};
 
     pub mod channel {
@@ -84,10 +96,6 @@ pub(crate) mod object_logic {
         env!("CARGO_MANIFEST_DIR"),
         "/../../src/kernel_objects/object_logic_shared.rs"
     ));
-
-    pub fn handle_is_valid(handle: u32, invalid: u32) -> bool {
-        smros_ko_handle_is_valid_body!(handle, invalid)
-    }
 
     pub fn signal_update(current: u32, clear_mask: u32, set_mask: u32) -> u32 {
         smros_ko_signal_update_body!(current, clear_mask, set_mask)

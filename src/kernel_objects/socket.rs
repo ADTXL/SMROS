@@ -7,8 +7,8 @@
 //! unread tail of a packet on a non-peek read.
 
 use super::{object_logic, socket_logic, HandleValue, ZxError, ZxResult, INVALID_HANDLE};
+use crate::kernel_objects::cap::alloc_object_key;
 
-const SOCKET_HANDLE_START: u32 = 0x9000_0000;
 const MAX_SOCKET_OBJECTS: usize = 64;
 const MAX_SOCKET_SHARED: usize = 16;
 const MAX_SOCKET_DATAGRAMS: usize = 16;
@@ -248,29 +248,12 @@ impl SocketEndpoint {
 
 pub struct SocketTable {
     endpoints: [SocketEndpoint; MAX_SOCKET_OBJECTS],
-    next_handle: u32,
 }
 
 impl SocketTable {
     pub const fn new() -> Self {
         Self {
             endpoints: [SocketEndpoint::empty(); MAX_SOCKET_OBJECTS],
-            next_handle: SOCKET_HANDLE_START,
-        }
-    }
-
-    fn alloc_handle(&mut self) -> Option<HandleValue> {
-        if self.next_handle == INVALID_HANDLE {
-            return None;
-        }
-
-        let handle = self.next_handle;
-        self.next_handle = self.next_handle.checked_add(1)?;
-
-        if object_logic::handle_is_valid(handle, INVALID_HANDLE) {
-            Some(HandleValue(handle))
-        } else {
-            None
         }
     }
 
@@ -320,8 +303,8 @@ impl SocketTable {
 
         let (left_index, right_index) = self.free_pair_indices().ok_or(ZxError::ErrNoMemory)?;
 
-        let left = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
-        let right = self.alloc_handle().ok_or(ZxError::ErrNoMemory)?;
+        let left = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
+        let right = HandleValue(alloc_object_key().ok_or(ZxError::ErrNoMemory)?);
         self.endpoints[left_index].activate(left, right, options);
         self.endpoints[right_index].activate(right, left, options);
         let user_left = match crate::syscall::publish_created_handle(

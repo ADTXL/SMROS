@@ -3244,6 +3244,37 @@ fn verified_hns_insert<T: Copy>(ns: &mut HandleNamespace<T>, value: T, out: &mut
     }
 }
 
+// One cross-namespace move, composed from the executable slot primitives.
+// Moving the exact payload preserves the cap ID (and thus its rights given
+// an unchanged arena). This does not prove the multi-handle commit loops.
+fn verified_hns_move_one<T: Copy>(
+    src: &mut HandleNamespace<T>,
+    dst: &mut HandleNamespace<T>,
+    handle: u32,
+    out: &mut u32,
+) -> (ok: bool)
+    requires
+        hns_wf(old(src)),
+        hns_wf(old(dst)),
+    ensures
+        hns_wf(src) && hns_wf(dst),
+        ok ==> hns_lookup(old(src), handle) is Some,
+        ok ==> hns_lookup(dst, *out) == hns_lookup(old(src), handle),
+        ok ==> hns_lookup(src, handle) is None && hns_slot_killed(src, handle),
+        ok ==> hns_frame_at(old(src), src, handle) && hns_frame_at(old(dst), dst, *out),
+        !ok ==> src.slots@ == old(src).slots@ && dst.slots@ == old(dst).slots@,
+{
+    let mut value = None;
+    if !verified_hns_lookup(src, handle, &mut value) {
+        return false;
+    }
+    if !verified_hns_insert(dst, value.unwrap(), out) {
+        return false;
+    }
+    let mut removed = None;
+    verified_hns_close(src, handle, &mut removed)
+}
+
 pub open spec fn hns_distinct(hs: Seq<u32>) -> bool {
     forall|i: int, j: int| 0 <= i < j < hs.len() ==> hs[i] != hs[j]
 }

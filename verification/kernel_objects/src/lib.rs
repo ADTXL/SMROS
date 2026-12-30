@@ -1164,6 +1164,27 @@ fn verified_koid_step(next: u64) -> (out: Option<u64>)
     smros_cap_koid_step_body!(next)
 }
 
+// Model one successful CAS. Every previously issued key is below the
+// frontier, including keys from other tables and abandoned publications.
+// Atomic linearization and routing all issuers here remain runtime obligations.
+fn verified_object_key_transition(next: u64, prior: u32) -> (out: Option<(u32, u64)>)
+    requires
+        (prior as u64) < next,
+    ensures
+        match out {
+            Some((key, frontier)) => key as u64 == next && key != prior
+                && 0x8000_0000 <= key < 0xffff_ffff
+                && frontier == next + 1 && frontier <= 0xffff_ffff
+                && (prior as u64) < frontier && (key as u64) < frontier,
+            None => next < 0x8000_0000 || next >= 0xffff_ffff,
+        },
+{
+    match smros_cap_koid_next_body!(next) {
+        Some(frontier) => Some((next as u32, frontier)),
+        None => None,
+    }
+}
+
 fn ko_duplicate_rights_allowed(
     existing: u32,
     requested: u32,

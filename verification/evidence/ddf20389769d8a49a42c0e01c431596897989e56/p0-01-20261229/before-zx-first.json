@@ -1,0 +1,28 @@
+{
+  "status": "FAIL",
+  "errors": [
+    "smoke failed",
+    "missing or unsuccessful guest exit",
+    "missing or out of order: rounds=64",
+    "ZXSMOKE FAIL step=20"
+  ],
+  "online_cpus": 4,
+  "s1_cpu_mask": null,
+  "last_stage": "begin",
+  "guest_exit": 1,
+  "smoke_exit": 1,
+  "git_head": "48391ce7e69bc481c3cf3629ea529695c0b96008",
+  "git_dirty": false,
+  "qemu_argv": "qemu-system-aarch64 -M virt\\,gic-version=4\\,virtualization=on -cpu cortex-a710 -smp 4 -m 2G -nographic -kernel $TREE/kernel8.img -drive file=/tmp/smros-fxfs-_d9q636v/fresh.img\\,if=none\\,format=raw\\,id=fxfs\\,cache=writethrough -device virtio-blk-device\\,drive=fxfs -netdev user\\,id=smrosnet -device virtio-net-device\\,netdev=smrosnet",
+  "utc": "2026-12-29T11:49:45Z",
+  "case": "zx-first",
+  "commands": [
+    "run /shared/n6_zx_smoke.elf"
+  ],
+  "timeout_s": 40,
+  "vcpus": 4,
+  "placement": null,
+  "elapsed_s": 2.044,
+  "image_commit": "48391ce",
+  "image_sha256": "7e74224d658321c0075ccf81e1728d11b6d19443fdfc3280662412e9f85fe19a"
+}

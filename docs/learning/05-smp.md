@@ -47,9 +47,9 @@ smp cores=4 round=64 threads=8 violations=0 result=PASS
 
 | 命令 | 能验证什么 | 怎样读结果 |
 | --- | --- | --- |
-| [smp stat](../../src/user_level/services/user_shell.rs#L13792 "fn:cmd_smp") | 内核记录的在线数量 | 按 `0..online` 打印连续编号。要确认每核真正执行了代码，还可以查看后面的每核寄存器和断点 |
-| [ipi ping](../../src/user_level/services/user_shell.rs#L13921 "fn:cmd_ipi") | 目标核的接收计数是否增加 | 每发一次，等待接收计数达到预期或超时。计数按目标核累计，其他来源也能增加它。`recv` 不统计线程切换次数 |
-| [smp 压力测试](../../src/user_level/services/user_shell.rs#L13833 "fn:run_smp_test") | 工作线程受检查的代码段有没有出现重复占用 | `-cores 0` 取在线核数，本次创建 8 个未绑核线程，每个做 64 轮。`-cores` 影响线程数，不限制它们只能跑在哪些核上 |
+| [smp stat](../../src/user_level/services/user_shell.rs#L13801 "fn:cmd_smp") | 内核记录的在线数量 | 按 `0..online` 打印连续编号。要确认每核真正执行了代码，还可以查看后面的每核寄存器和断点 |
+| [ipi ping](../../src/user_level/services/user_shell.rs#L13930 "fn:cmd_ipi") | 目标核的接收计数是否增加 | 每发一次，等待接收计数达到预期或超时。计数按目标核累计，其他来源也能增加它。`recv` 不统计线程切换次数 |
+| [smp 压力测试](../../src/user_level/services/user_shell.rs#L13842 "fn:run_smp_test") | 工作线程受检查的代码段有没有出现重复占用 | `-cores 0` 取在线核数，本次创建 8 个未绑核线程，每个做 64 轮。`-cores` 影响线程数，不限制它们只能跑在哪些核上 |
 
 ### 四核在线，程序就一定在四核上运行吗？
 
@@ -215,7 +215,7 @@ stlr wzr, [x2]，T3.on_cpu 变成 0
 
 ## 5. 怎样理解 violations=0？
 
-[测试线程 smp_worker](../../src/user_level/services/user_shell.rs#L13850 "fn:smp_worker") 给每个线程 ID 分配一个检测槽位。每轮先用原子交换把槽位置为 `CPU 编号 + 1`，保留 0 表示无人占用。若读出的旧值非零，累加一次 `violations`。短暂自旋后清零，再主动让出 CPU。
+[测试线程 smp_worker](../../src/user_level/services/user_shell.rs#L13859 "fn:smp_worker") 给每个线程 ID 分配一个检测槽位。每轮先用原子交换把槽位置为 `CPU 编号 + 1`，保留 0 表示无人占用。若读出的旧值非零，累加一次 `violations`。短暂自旋后清零，再主动让出 CPU。
 
 一个线程本轮在 CPU2、下一轮在 CPU1，只要两次占用没有重叠，就不会计为违规。测试中的 `SMP_OWNERS` 只是检测工具，调度器自己用的是 TCB 的 `on_cpu`。
 
